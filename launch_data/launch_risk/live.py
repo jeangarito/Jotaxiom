@@ -64,7 +64,8 @@ class LiveStore:
             rows = [(t, m) for m, t in self.created.items() if now - t <= minutes * 60]
             rows.sort(reverse=True)
             return [{'mint': m, 'name': (self.meta.get(m) or {}).get('name'), 'symbol': (self.meta.get(m) or {}).get('symbol'),
-                     'age_seconds': round(now - t, 1), 'trades': len(self.trades.get(m) or [])} for t, m in rows[:limit]]
+                     'age_seconds': round(now - t, 1), 'trades': len(self.trades.get(m) or []),
+                     'sol_curve': all(x.get('sol_curve', True) for x in (self.trades.get(m) or []))} for t, m in rows[:limit]]
 
     def creator_of(self, mint):
         return (self.meta.get(mint) or {}).get('creator')

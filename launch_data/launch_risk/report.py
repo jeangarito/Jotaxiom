@@ -57,7 +57,7 @@ def report(ds, mint, t=None, age=None, fondeo_rows=None, creators=None):
                      'vs_launch_price_pct': round(100 * (prices[-1] / prices[0] - 1), 1),
                      'how': 'price = virtual SOL / virtual token reserves reported by the program after each trade (verified against token amounts)'},
         'migration': {'migrated': bool(mint in ds.migrated and ds.migrated[mint] <= t), 'migrated_at': _iso(ds.migrated.get(mint)) if mint in ds.migrated and ds.migrated[mint] <= t else None},
-        'quote': 'SOL' if all(x.get('sol_curve', True) for x in upto) else 'not SOL (other quote token or mayhem curve): market caps below are in that unit, not SOL',
+        'quote': 'SOL' if all(x.get('sol_curve', True) for x in upto) else 'not SOL (other quote token or mayhem curve): market caps in this report are in that unit, not SOL',
         'data_quality': {'recorder_gaps_in_window': len(gaps), 'note': 'trades during a recorder gap are missing' if gaps else 'no recorder gaps in this window',
                          'creator_source': 'CreateEvent (exact)' if real else 'first buy (approximate: wrong if the creator did not buy at launch)'},
         'context': {'block0_base_rates': BLOCK0_BASE_RATES, 'this_token_bucket': block0_bucket(f['block0_pct_others']) if obs and sol_q else None,

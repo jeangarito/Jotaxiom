@@ -38,7 +38,11 @@ class T(unittest.TestCase):
         self.assertNotIn('buy now', s.lower())
         r2 = dict(REP, launch_block={'observed': False}); self.assertIn('not observed', '\n'.join(A.summarize(r2)))
         r3 = dict(REP, quote='not SOL (other quote token)', context={'applies': False, 'block0_base_rates': REP['context']['block0_base_rates']})
-        s3 = '\n'.join(A.summarize(r3)); self.assertNotIn('15.4%', s3); self.assertIn('do not apply', s3)
+        s3 = '\n'.join(A.summarize(r3)); self.assertNotIn('15.4%', s3); self.assertIn('do not apply', s3); self.assertIn('curve units, not SOL', s3); self.assertNotIn('75.8 SOL', s3)
+
+    def test_prefers_sol_curves(self):
+        rec = [{'mint': 'A', 'trades': 300, 'sol_curve': False}, {'mint': 'B', 'trades': 50, 'sol_curve': True}, {'mint': 'C', 'trades': 40, 'sol_curve': True}]
+        self.assertEqual([t['mint'] for t in A.pick(rec, 2, 20)], ['B', 'C']); self.assertEqual([t['mint'] for t in A.pick(rec, 2, 20, prefer_sol=False)], ['A', 'B'])
 
     def test_budget_and_no_charge_on_404(self):
         p = Paid(); logs = []

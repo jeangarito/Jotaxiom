@@ -33,15 +33,16 @@ def summarize(r):
     else:
         out.append('  block 0: not observed (the recorder missed the creation), unknown')
     if H: out.append(f"  holders: top 10 hold {H.get('top10_pct_supply')}%, {H.get('unique_buyers')} buyers, first 10 buyers already selling: {round(100 * (H.get('first10_buyers_already_selling') or 0))}%")
-    if A: out.append(f"  activity: {A.get('trades')} trades, {A.get('buyers_last_minute')} buyers in the last minute, market cap {A.get('market_cap_sol')} SOL, {A.get('from_peak_pct')}% from peak")
-    if r.get('quote') and r['quote'] != 'SOL': out.append(f"  note: {r['quote']}")
+    sol = (r.get('quote') or 'SOL') == 'SOL'
+    if not sol: out.append('  note: this curve is not quoted in SOL (other token or mayhem curve)')
+    if A: out.append(f"  activity: {A.get('trades')} trades, {A.get('buyers_last_minute')} buyers in the last minute, market cap {A.get('market_cap_sol')} {'SOL' if sol else '(curve units, not SOL)'}, {A.get('from_peak_pct')}% from peak")
     return out
 
 
-def pick(recent, n, min_trades):
-    """Most active brand-new tokens first."""
+def pick(recent, n, min_trades, prefer_sol=True):
+    """Most active brand-new tokens first; SOL-quoted curves first when prefer_sol (their base rates apply)."""
     c = [t for t in recent if (t.get('trades') or 0) >= min_trades]
-    return sorted(c, key=lambda t: -(t.get('trades') or 0))[:n]
+    return sorted(c, key=lambda t: ((not t.get('sol_curve', True)) if prefer_sol else False, -(t.get('trades') or 0)))[:n]
 
 
 def settled(headers):
@@ -54,14 +55,14 @@ def settled(headers):
     return False, None
 
 
-async def run(api, n, budget, max_per_call, min_trades, http_free, http_paid, log=print):
+async def run(api, n, budget, max_per_call, min_trades, http_free, http_paid, log=print, prefer_sol=True):
     h = (await http_free.get(f'{api}/health')).json()
     price = float(str(h.get('price_per_call', '$0')).lstrip('$'))
     log(f"API {api}: price {money(price)} per call on {h.get('network')}, budget {money(budget)}, max per call {money(max_per_call)}")
     if price > max_per_call: log('price is above my per-call limit: stopping'); return 0.0, []
     recent = (await http_free.get(f'{api}/v1/recent', params={'minutes': 5, 'limit': 200})).json()['tokens']
-    chosen = pick(recent, n, min_trades)
-    log(f'{len(recent)} new tokens in the last 5 min (free list); buying facts for the {len(chosen)} most active')
+    chosen = pick(recent, n, min_trades, prefer_sol)
+    log(f'{len(recent)} new tokens in the last 5 min (free list); buying facts for the {len(chosen)} most active' + (' (SOL-quoted curves first)' if prefer_sol else ''))
     spent, sigs = 0.0, []
     for t in chosen:
         if spent + price > budget + 1e-12: log('budget reached: stopping'); break
@@ -81,7 +82,7 @@ def main(argv=None):
     a = argparse.ArgumentParser(); a.add_argument('cmd', choices=('new-wallet', 'run', 'forget-wallet'))
     a.add_argument('--api', default='http://localhost:8080'); a.add_argument('--tokens', type=int, default=3)
     a.add_argument('--budget', type=float, default=0.01); a.add_argument('--max-per-call', type=float, default=0.005)
-    a.add_argument('--min-trades', type=int, default=20); a.add_argument('--rpc', default='https://api.devnet.solana.com')
+    a.add_argument('--min-trades', type=int, default=20); a.add_argument('--any-curve', action='store_true', help='do not prefer SOL-quoted curves'); a.add_argument('--rpc', default='https://api.devnet.solana.com')
     o = a.parse_args(argv)
     if o.cmd == 'new-wallet':
         from solders.keypair import Keypair
@@ -107,7 +108,7 @@ def main(argv=None):
     c.set_spend_controls({'max_amount_per_payment': f'${o.max_per_call}'})   # SDK refuses any single payment above this
     async def go():
         async with httpx.AsyncClient(timeout=30) as free, wrapHttpxWithPayment(c, timeout=60) as paid:
-            await run(o.api, o.tokens, o.budget, o.max_per_call, o.min_trades, free, paid)
+            await run(o.api, o.tokens, o.budget, o.max_per_call, o.min_trades, free, paid, prefer_sol=not o.any_curve)
     asyncio.run(go())
 
 
