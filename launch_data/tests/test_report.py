@@ -34,7 +34,7 @@ class T(unittest.TestCase):
         self.assertEqual(r['quote'], 'SOL')
         B = r['launch_block']; self.assertTrue(B['observed']); self.assertAlmostEqual(B['others_pct_supply'], 6.0); self.assertAlmostEqual(B['total_pct_supply'], 9.0)
         self.assertEqual(B['other_buyers'], 1); self.assertEqual(B['bucket'], '5-15%'); self.assertEqual(r['context']['this_token_bucket'], '5-15%')
-        self.assertIn('2026-12-04', r['context']['how'])
+        self.assertIn('2026-12-04', r['context']['how']); self.assertTrue(r['context']['applies'])
 
     def test_block0_not_observed_is_null(self):
         ds = Dataset.load(self.p); ds.created.pop(M)                         # creación no grabada (hueco)
@@ -53,6 +53,7 @@ class T(unittest.TestCase):
             w.writerow(row('T', 1, 1, 1, 1.0, 1e6, 'X', 17.2, 1.06e9, rsol=0.19)); w.writerow(row('T', 2, 2, 1, 1.0, 1e6, 'Y', 18.2, 1.05e9, rsol=1.19))
         r = report(Dataset.load(p), M)
         self.assertTrue(r['quote'].startswith('not SOL'))
+        self.assertFalse(r['context']['applies']); self.assertIsNone(r['context']['this_token_bucket']); self.assertIn('SOL curves', r['context']['why_not'])
 
     def test_unknown_and_bad_prices(self):
         ds = Dataset.load(self.p); self.assertIn('error', report(ds, 'nope'))

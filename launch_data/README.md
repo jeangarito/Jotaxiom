@@ -59,3 +59,11 @@ WS_URL=wss://api.mainnet-beta.solana.com uvicorn launch_risk.paid_api:create_app
 - If the recorder missed a token's creation (connection gap), the block-0 fields are `null` with `observed: false`, never a misleading 0.
 - Start on **devnet** (test USDC) and switch to `NETWORK=solana` when it works end to end.
 - Only the **public** receiving address is configured. The server never holds a private key.
+
+## Demo agent
+`examples/demo_agent.py`: an agent that lists brand-new tokens for free, buys facts for the 3 most active ones with x402, and explains them in plain words. Spending is capped per call (x402 SDK spend controls) and per run (budget); a 404 is never charged.
+```bash
+python examples/demo_agent.py new-wallet        # throwaway devnet wallet; fund it with devnet USDC (faucet.circle.com)
+python examples/demo_agent.py run --api http://<host>:8080 --tokens 3 --budget 0.01
+python examples/demo_agent.py forget-wallet
+```

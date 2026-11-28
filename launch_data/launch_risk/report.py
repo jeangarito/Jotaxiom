@@ -31,6 +31,7 @@ def report(ds, mint, t=None, age=None, fondeo_rows=None, creators=None):
     real = ds.creator_of(mint) if hasattr(ds, 'creator_of') else None
     f = features(L, t, creator=real)
     if f is None: return {'mint': mint, 'error': 'no trades before t'}
+    sol_q = all(x.get('sol_curve', True) for x in L if x['t'] <= (t if t is not None else L[-1]['t']))
     obs = mint in ds.created and abs(ds.created[mint] - L[0]['t']) <= 5.0   # creación vista y la primera operación es la de la creación
     upto = [x for x in L if x['t'] <= t]; dev = real or (upto[0]['wallet'] if upto[0]['side'] == 'buy' else None)
     prices = [x['price'] for x in upto]
@@ -59,7 +60,8 @@ def report(ds, mint, t=None, age=None, fondeo_rows=None, creators=None):
         'quote': 'SOL' if all(x.get('sol_curve', True) for x in upto) else 'not SOL (other quote token or mayhem curve): market caps below are in that unit, not SOL',
         'data_quality': {'recorder_gaps_in_window': len(gaps), 'note': 'trades during a recorder gap are missing' if gaps else 'no recorder gaps in this window',
                          'creator_source': 'CreateEvent (exact)' if real else 'first buy (approximate: wrong if the creator did not buy at launch)'},
-        'context': {'block0_base_rates': BLOCK0_BASE_RATES, 'this_token_bucket': block0_bucket(f['block0_pct_others']) if obs else None,
+        'context': {'block0_base_rates': BLOCK0_BASE_RATES, 'this_token_bucket': block0_bucket(f['block0_pct_others']) if obs and sol_q else None,
+                    'applies': bool(obs and sol_q), 'why_not': None if (obs and sol_q) else ('not a SOL-quoted curve: base rates were measured on SOL curves only' if not sol_q else 'block 0 not observed'),
                     'how': 'historical shares from our recorder (2026-11-22..25, 43,254 SOL-curve tokens, first 20 min). Past frequencies, not a forecast: '
                            'pump.fun adds a block0 fee from 2026-12-04 and these rates may change.'},
         'disclaimer': 'Facts only, not a prediction or investment advice. In our own tests no single fact turned into a profitable trading rule; '
