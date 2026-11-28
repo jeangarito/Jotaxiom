@@ -35,7 +35,7 @@ The research became a product: facts about any new pump.fun token (creator, bloc
 
 ## Status
 - Paper trading only (bot paused).
-- Launch Data API: live on devnet, pay-per-call with x402.
+- Launch Data API: public on devnet (`http://5.222.6.238:8080`), pay-per-call with x402.
 - Built and operated by one person, with an AI assistant.
 
 ---

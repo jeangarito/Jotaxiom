@@ -1,6 +1,14 @@
 # pump.fun Launch Data for Agents
 
-**Status (2026-11-28):** running on Solana **devnet**. First paid call settled on devnet: [transaction](https://explorer.solana.com/tx/45V25ZhqBcWEKootfAqri7wPJTj83xX52iRz9GD65Rg1R5zqsLrGVmz3m7Mau747vdqX7mjjRAiyJ1GzwiPsBjVJ?cluster=devnet) ($0.002 test USDC, x402 `exact` scheme). Mainnet after more testing.
+**Status (2026-11-28):** public on Solana **devnet** at `http://5.222.6.238:8080` (live pump.fun data through a Helius websocket). First paid call settled on devnet: [transaction](https://explorer.solana.com/tx/45V25ZhqBcWEKootfAqri7wPJTj83xX52iRz9GD65Rg1R5zqsLrGVmz3m7Mau747vdqX7mjjRAiyJ1GzwiPsBjVJ?cluster=devnet) ($0.002 test USDC, x402 `exact` scheme). Mainnet after more testing.
+
+Try it:
+```bash
+curl http://5.222.6.238:8080/health                 # free
+curl "http://5.222.6.238:8080/v1/recent?minutes=5"   # free: tokens in memory
+curl -i http://5.222.6.238:8080/v1/token/<MINT>     # 402 Payment Required -> pay with x402 (devnet USDC)
+python examples/demo_agent.py run --api http://5.222.6.238:8080 --tokens 3 --budget 0.01
+```
 
 Facts about a pump.fun token that an agent can buy per call. **No buy/sell advice**: every field is a measured fact with a note on how it was measured.
 
