@@ -1,0 +1,96 @@
+"""Live store: listens to pump.fun on a Solana websocket (logsSubscribe) and keeps the last hours of every token in memory, with the
+same interface as Dataset, so report() works live. Memory-bounded; duplicate transactions ignored; disconnections recorded as gaps."""
+import asyncio, collections, json, threading, time
+from .events import PUMP_PROGRAM, events_from_logs
+
+KEEP_S = 3 * 3600; MAX_TOKENS = 60_000
+
+
+class LiveStore:
+    def __init__(self, keep_s=KEEP_S, max_tokens=MAX_TOKENS):
+        self.trades = collections.OrderedDict(); self.created = {}; self.migrated = {}; self.gaps = []; self.meta = {}
+        self._creators = collections.defaultdict(list); self._seen = collections.OrderedDict()
+        self.keep_s, self.max_tokens = keep_s, max_tokens; self.lock = threading.Lock(); self.last_msg = None
+
+    def on_notification(self, msg, t_recv=None):
+        t = t_recv if t_recv is not None else time.time()
+        p = (msg.get('params') or {}).get('result') or {}; val = p.get('value') or {}; slot = (p.get('context') or {}).get('slot')
+        sig = val.get('signature') or ''
+        if val.get('err') is not None: return 0
+        with self.lock:
+            if sig:
+                if sig in self._seen: return 0
+                self._seen[sig] = None
+                if len(self._seen) > 50_000: self._seen.popitem(last=False)
+            self.last_msg = t; n = 0
+            for kind, e in events_from_logs(val.get('logs')):
+                m = e['mint']
+                if kind == 'C':
+                    self.created.setdefault(m, t); self.meta[m] = {k: e[k] for k in ('name', 'symbol', 'uri', 'creator')}
+                    self._creators[e['creator']].append((t, m)); self.trades.setdefault(m, [])
+                elif kind == 'M': self.migrated.setdefault(m, t)
+                elif kind == 'T' and e['vtok'] > 0 and e['vsol'] > 0:
+                    L = self.trades.setdefault(m, [])
+                    L.append({'t': t, 'slot': slot, 'wallet': e['wallet'], 'side': e['side'], 'sol': e['sol'], 'tokens': e['tokens'],
+                              'price': e['vsol'] / e['vtok'], 'sol_curve': abs(e['vsol'] - e['rsol'] - 30.0) < 1.0})
+                n += 1
+            self._prune(t)
+            return n
+
+    def _prune(self, now):
+        cut = now - self.keep_s
+        while self.trades and len(self.trades) > self.max_tokens: self._drop(next(iter(self.trades)))
+        old = [m for m, t in list(self.created.items()) if t < cut]
+        for m in old: self._drop(m)
+        self.gaps = [g for g in self.gaps if g >= cut]
+
+    def _drop(self, m):
+        self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None)
+
+    def creators(self):
+        """Real creator from the CreateEvent (not the first buyer). Includes tokens already pruned (last 24 h kept as (t, mint))."""
+        with self.lock:
+            cut = time.time() - 86400
+            for k in list(self._creators):
+                keep = [x for x in self._creators[k] if x[0] >= cut]
+                if keep: self._creators[k] = keep
+                else: del self._creators[k]
+            return {k: list(v) for k, v in self._creators.items()}
+
+    def recent(self, minutes=10, limit=50):
+        """Tokens created in the last `minutes` (newest first): mint, name, symbol, age, trades recorded."""
+        now = time.time()
+        with self.lock:
+            rows = [(t, m) for m, t in self.created.items() if now - t <= minutes * 60]
+            rows.sort(reverse=True)
+            return [{'mint': m, 'name': (self.meta.get(m) or {}).get('name'), 'symbol': (self.meta.get(m) or {}).get('symbol'),
+                     'age_seconds': round(now - t, 1), 'trades': len(self.trades.get(m) or [])} for t, m in rows[:limit]]
+
+    def creator_of(self, mint):
+        return (self.meta.get(mint) or {}).get('creator')
+
+
+async def listen(store, url, log=print, silence_s=20.0):
+    """Keeps a logsSubscribe connection to the pump.fun program; reconnects with backoff (1, 2, 4 ... 15 s); records each outage as a gap.
+    silence_s: no message for this long -> the connection is considered mute and is replaced. Never prints the URL query (API keys)."""
+    import websockets
+    name = url.split('?')[0]; backoff = 1.0
+    while True:
+        down_since = time.time()
+        try:
+            async with websockets.connect(url, max_size=None, ping_interval=20, ping_timeout=30, open_timeout=20) as ws:
+                await ws.send(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'logsSubscribe', 'params': [{'mentions': [PUMP_PROGRAM]}, {'commitment': 'confirmed'}]}))
+                log(f'connected to {name}'); first = True
+                while True:
+                    raw = await asyncio.wait_for(ws.recv(), silence_s * 2 if first else silence_s)
+                    try: msg = json.loads(raw)
+                    except Exception: continue
+                    if msg.get('method') == 'logsNotification':
+                        if first: first = False; backoff = 1.0
+                        store.on_notification(msg)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log(f'connection to {name} lost: {type(e).__name__}; retry in {backoff:g} s')
+        with store.lock: store.gaps.append(time.time())
+        await asyncio.sleep(backoff); backoff = min(backoff * 2, 15.0)

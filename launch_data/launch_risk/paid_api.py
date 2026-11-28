@@ -1,0 +1,76 @@
+"""Pay-per-call API (x402, official Solana Foundation SDK) over the live store.
+  GET /health                 free
+  GET /v1/token/{mint}?age=   paid: PRICE in USDC per call, to PAY_TO, on NETWORK (x402 'exact' scheme, settled by the facilitator)
+Env: PAY_TO (public receiving address; never a private key), PRICE (default $0.002), NETWORK (solana-devnet | solana),
+     FACILITATOR_URL (an x402 facilitator that supports that Solana network), WS_URL (websocket; may hold an API key, never printed).
+Run: uvicorn launch_risk.paid_api:create_app --factory --host 0.0.0.0 --port 8080"""
+import asyncio, os, re, time
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException, Request
+from x402 import x402ResourceServer
+from x402.http import HTTPFacilitatorClient, FacilitatorConfig
+from x402.http.middleware import fastapi_payment_middleware
+from x402.mechanisms.svm.exact import ExactSvmServerScheme
+from x402.mechanisms.svm.constants import SOLANA_MAINNET_CAIP2, SOLANA_DEVNET_CAIP2
+from .live import LiveStore, listen
+from .report import report
+
+PAY_TO = os.environ.get('PAY_TO', 'CxZ3DU7yj4twWn6mgf6Txx2ZiZDMJMUZ7UdwraHi4F4')
+PRICE = os.environ.get('PRICE', '$0.002').strip()
+if not PRICE.startswith('$'): PRICE = '$' + PRICE   # api.env sin '$' (systemd)
+NETWORK = {'solana': SOLANA_MAINNET_CAIP2, 'solana-devnet': SOLANA_DEVNET_CAIP2}[os.environ.get('NETWORK', 'solana-devnet')]
+MINT_RX = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
+
+ROUTES = {'GET /v1/token/*': {'accepts': {'scheme': 'exact', 'payTo': PAY_TO, 'price': PRICE, 'network': NETWORK},
+                              'description': 'pump.fun launch facts for one token (creator, bundle, holders, activity, migration). Facts, not advice.'}}
+
+
+def build_app(store=None, facilitator=None, start_listener=True):
+    store = store or LiveStore()
+    if facilitator is not None: fac = facilitator
+    elif os.environ.get('FACILITATOR_URL'): fac = HTTPFacilitatorClient(FacilitatorConfig(url=os.environ['FACILITATOR_URL']))
+    else: raise SystemExit('FACILITATOR_URL is required: an x402 facilitator that supports the chosen Solana network')
+    server = x402ResourceServer(fac); server.register('solana:*', ExactSvmServerScheme())
+
+    @asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(listen(store, os.environ.get('WS_URL') or 'wss://api.mainnet-beta.solana.com')) if start_listener else None
+        yield
+        if task: task.cancel()
+
+    app = FastAPI(title='pump.fun Launch Data for Agents', lifespan=lifespan)
+    pay = fastapi_payment_middleware(ROUTES, server)
+
+    @app.middleware('http')
+    async def x402_mw(request: Request, call_next):
+        return await pay(request, call_next)
+
+    @app.get('/health')
+    def health():
+        now = time.time()
+        with store.lock:
+            return {'ok': store.last_msg is not None and now - store.last_msg < 60, 'tokens_in_memory': len(store.trades),
+                    'last_message_age_s': round(now - store.last_msg, 1) if store.last_msg else None, 'gaps_last_hour': sum(1 for g in store.gaps if g > now - 3600),
+                    'price_per_call': PRICE, 'network': NETWORK, 'pay_to': PAY_TO}
+
+    @app.get('/v1/recent')
+    def recent(minutes: float = 10, limit: int = 50):
+        """Free: tokens created in the last minutes that this API has in memory (to pick one for /v1/token)."""
+        return {'tokens': store.recent(max(1.0, min(minutes, 180.0)), max(1, min(limit, 200)))}
+
+    @app.get('/v1/token/{mint}')
+    def token(mint: str, age: float | None = None):
+        if not MINT_RX.match(mint): raise HTTPException(400, 'invalid mint address')
+        if age is not None: age = max(0.0, min(age, 3 * 3600))
+        creators = store.creators()
+        with store.lock: r = report(store, mint, age=age, creators=creators)
+        if 'error' in r: raise HTTPException(404, r['error'])
+        return r
+
+    app.state.store = store
+    return app
+
+
+def create_app():
+    """uvicorn factory: uvicorn launch_risk.paid_api:create_app --factory --host 0.0.0.0 --port 8080"""
+    return build_app()
