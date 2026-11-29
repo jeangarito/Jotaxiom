@@ -46,6 +46,10 @@ class T(unittest.TestCase):
         r = self.c.get('/v1/recent'); self.assertEqual(r.status_code, 200)
         toks = r.json()['tokens']; self.assertEqual(toks[0]['mint'], b58(MINT)); self.assertGreaterEqual(toks[0]['trades'], 1); self.assertIn('sol_curve', toks[0])
 
+    def test_stats_free(self):
+        r = self.c.get('/v1/stats'); self.assertEqual(r.status_code, 200); self.assertIn('totals', r.json())
+        p = self.c.get('/stats'); self.assertEqual(p.status_code, 200); self.assertIn('Block 0 Watch', p.text)
+
     def test_bad_payment_header_rejected(self):
         r = self.c.get('/v1/token/' + b58(MINT), headers={'PAYMENT-SIGNATURE': 'not-base64!!'}); self.assertIn(r.status_code, (400, 402))
 

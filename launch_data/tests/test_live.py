@@ -25,6 +25,21 @@ def note(sig, slot, *evs, err=None):
 
 
 class T(unittest.TestCase):
+    def test_hourly_stats_block0(self):
+        import tempfile, json
+        path = os.path.join(tempfile.mkdtemp(), 'stats.json')
+        st = LiveStore(stats_path=path); t0 = 1_000_000.0
+        st.on_notification(note('s1', 10, create_ev(), trade_ev(DEV, 1, 1.0, 30e6, 31.0, 1.043e9, 1.0)), t0)
+        st.on_notification(note('s2', 10, trade_ev(B1, 1, 5.0, 160e6, 36.0, 0.88e9, 6.0)), t0 + 0.4)          # 16% in block 0 by another wallet
+        st.on_notification(note('s3', 50, trade_ev(B2, 1, 80.0, 500e6, 116.0, 0.28e9, 86.0)), t0 + 300)     # MC > 200 SOL in 5 min
+        self.assertEqual(st.stats.report(1e6, now=t0 + 400)['totals']['sol_observed'], 0)                  # not finalized before 20 min
+        st.on_notification(note('s4', 900, trade_ev(B2, 0, 1.0, 1e6, 115.0, 0.281e9, 85.0)), t0 + 1300)    # time passes -> finalize
+        st.stats.prune_and_save(t0 + 1300, force=True)
+        r = st.stats.report(1e6, now=t0 + 1300)['totals']
+        self.assertEqual(r['sol_observed'], 1); self.assertEqual(r['with_block0_sniping_pct'], 100.0)
+        self.assertEqual(r['buckets']['15%+'], {'n': 1, 'reached_200_pct': 100.0})
+        self.assertEqual(LiveStore(stats_path=path).stats.report(1e6, now=t0 + 1300)['totals']['sol_observed'], 1)   # survives a restart
+
     def test_parse_and_report(self):
         st = LiveStore(); t0 = 1_000_000.0
         st.on_notification(note('s1', 10, create_ev(), trade_ev(DEV, 1, 1.0, 30e6, 31.0, 1.043e9, 1.0)), t0)

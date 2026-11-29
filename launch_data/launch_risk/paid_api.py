@@ -7,6 +7,8 @@ Run: uvicorn launch_risk.paid_api:create_app --factory --host 0.0.0.0 --port 808
 import asyncio, os, re, time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from .stats_page import stats_html
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient, FacilitatorConfig
 from x402.http.middleware import fastapi_payment_middleware
@@ -26,7 +28,7 @@ ROUTES = {'GET /v1/token/*': {'accepts': {'scheme': 'exact', 'payTo': PAY_TO, 'p
 
 
 def build_app(store=None, facilitator=None, start_listener=True):
-    store = store or LiveStore()
+    store = store or LiveStore(stats_path=os.environ.get('STATS_FILE', 'stats.json'))
     if facilitator is not None: fac = facilitator
     elif os.environ.get('FACILITATOR_URL'): fac = HTTPFacilitatorClient(FacilitatorConfig(url=os.environ['FACILITATOR_URL']))
     else: raise SystemExit('FACILITATOR_URL is required: an x402 facilitator that supports the chosen Solana network')
@@ -52,6 +54,16 @@ def build_app(store=None, facilitator=None, start_listener=True):
             return {'ok': store.last_msg is not None and now - store.last_msg < 60, 'tokens_in_memory': len(store.trades),
                     'last_message_age_s': round(now - store.last_msg, 1) if store.last_msg else None, 'gaps_last_hour': sum(1 for g in store.gaps if g > now - 3600),
                     'price_per_call': PRICE, 'network': NETWORK, 'pay_to': PAY_TO}
+
+    @app.get('/v1/stats')
+    def stats(hours: float = 72):
+        """Free: hourly block-0 statistics measured live (share of launches sniped in block 0, and how often each bucket reached 200 SOL)."""
+        with store.lock: return store.stats.report(max(1.0, min(hours, 24 * 60)))
+
+    @app.get('/stats', response_class=HTMLResponse)
+    def stats_page():
+        with store.lock: r = store.stats.report(24 * 14)
+        return stats_html(r)
 
     @app.get('/v1/recent')
     def recent(minutes: float = 10, limit: int = 50):

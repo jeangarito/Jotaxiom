@@ -2,12 +2,14 @@
 same interface as Dataset, so report() works live. Memory-bounded; duplicate transactions ignored; disconnections recorded as gaps."""
 import asyncio, collections, json, threading, time
 from .events import PUMP_PROGRAM, events_from_logs
+from .stats import HourlyStats, WINDOW_S
 
 KEEP_S = 3 * 3600; MAX_TOKENS = 60_000
 
 
 class LiveStore:
-    def __init__(self, keep_s=KEEP_S, max_tokens=MAX_TOKENS):
+    def __init__(self, keep_s=KEEP_S, max_tokens=MAX_TOKENS, stats_path=None):
+        self.stats = HourlyStats(stats_path); self._pending = collections.deque()   # (created_t, mint) waiting for the 20-min mark
         self.trades = collections.OrderedDict(); self.created = {}; self.migrated = {}; self.gaps = []; self.meta = {}
         self._creators = collections.defaultdict(list); self._seen = collections.OrderedDict()
         self.keep_s, self.max_tokens = keep_s, max_tokens; self.lock = threading.Lock(); self.last_msg = None
@@ -28,6 +30,7 @@ class LiveStore:
                 if kind == 'C':
                     self.created.setdefault(m, t); self.meta[m] = {k: e[k] for k in ('name', 'symbol', 'uri', 'creator')}
                     self._creators[e['creator']].append((t, m)); self.trades.setdefault(m, [])
+                    if m not in self.created or self.created[m] == t: self._pending.append((t, m))
                 elif kind == 'M': self.migrated.setdefault(m, t)
                 elif kind == 'T' and e['vtok'] > 0 and e['vsol'] > 0:
                     L = self.trades.setdefault(m, [])
@@ -37,7 +40,14 @@ class LiveStore:
             self._prune(t)
             return n
 
+    def _finalize(self, now):
+        while self._pending and self._pending[0][0] <= now - WINDOW_S:
+            tc, m = self._pending.popleft()
+            if m in self.created: self.stats.add(tc, self.trades.get(m) or [], (self.meta.get(m) or {}).get('creator'))
+        self.stats.prune_and_save(now)
+
     def _prune(self, now):
+        self._finalize(now)
         cut = now - self.keep_s
         while self.trades and len(self.trades) > self.max_tokens: self._drop(next(iter(self.trades)))
         old = [m for m, t in list(self.created.items()) if t < cut]
