@@ -6,6 +6,7 @@ Try it:
 ```bash
 curl http://5.222.6.238:8080/health                 # free
 curl "http://5.222.6.238:8080/v1/recent?minutes=5"   # free: tokens in memory
+curl "http://5.222.6.238:8080/v1/stats?hours=24"    # free: Block 0 Watch (page: http://5.222.6.238:8080/stats)
 curl -i http://5.222.6.238:8080/v1/token/<MINT>     # 402 Payment Required -> pay with x402 (devnet USDC)
 python examples/demo_agent.py run --api http://5.222.6.238:8080 --tokens 3 --budget 0.01
 ```
@@ -24,6 +25,7 @@ python3 -m launch_risk.report DATA.csv.gz MINT --age 300 [--fondeo fondeo.csv]
 | activity | trades, distinct buyers and sell share in the last minute, market cap, peak, distance from peak and from the launch price |
 | migration | whether and when it migrated to PumpSwap |
 | early_buyer_funding | early buyers funded by the same non-exchange wallet; wallets tagged rugger/scammer (when funding data exists) |
+| (free) `/v1/stats` and the `/stats` page | **Block 0 Watch**: hour by hour, share of SOL-curve launches sniped in block 0 and how often each bucket reached 200 SOL in 20 min, measured live (kept 60 days) |
 | (free) `/v1/recent` | tokens created in the last minutes that the API has in memory (mint, name, symbol, age, trades) |
 | context | historical base rates per block-0 bucket (see below) and which bucket this token is in |
 | data_quality | recorder gaps in the window, how the creator was identified |
