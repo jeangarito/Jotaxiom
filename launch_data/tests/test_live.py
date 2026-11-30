@@ -40,6 +40,16 @@ class T(unittest.TestCase):
         self.assertEqual(r['buckets']['15%+'], {'n': 1, 'reached_200_pct': 100.0})
         self.assertEqual(LiveStore(stats_path=path).stats.report(1e6, now=t0 + 1300)['totals']['sol_observed'], 1)   # survives a restart
 
+    def test_late_first_trade_is_none_not_unknown(self):
+        from launch_risk.stats import HourlyStats
+        h = HourlyStats(); t0 = 1_000_000.0
+        T = lambda t, slot, w, tok, price: {'t': t, 'slot': slot, 'wallet': w, 'side': 'buy', 'tokens': tok, 'price': price, 'sol_curve': True}
+        h.add(t0, [T(t0 + 30, 99, 'X', 50e6, 3e-8)], 'DEV')                       # nobody bought at creation: first trade 30 s later
+        h.add(t0, [], 'DEV')                                                       # never traded
+        r = h.report(1e6, now=t0 + 2000)['totals']
+        self.assertEqual(r['sol_observed'], 1); self.assertEqual(r['buckets']['none']['n'], 1); self.assertEqual(r['with_block0_sniping_pct'], 0.0)
+        self.assertEqual(r['no_trades'], 1); self.assertEqual(r['late_first_trade_counted_as_none'], 1); self.assertEqual(r['not_observed'], 0)
+
     def test_parse_and_report(self):
         st = LiveStore(); t0 = 1_000_000.0
         st.on_notification(note('s1', 10, create_ev(), trade_ev(DEV, 1, 1.0, 30e6, 31.0, 1.043e9, 1.0)), t0)
