@@ -3,13 +3,14 @@ same interface as Dataset, so report() works live. Memory-bounded; duplicate tra
 import asyncio, collections, json, threading, time
 from .events import PUMP_PROGRAM, events_from_logs
 from .stats import HourlyStats, WINDOW_S
+from .creators import CreatorDB
 
 KEEP_S = 3 * 3600; MAX_TOKENS = 60_000
 
 
 class LiveStore:
-    def __init__(self, keep_s=KEEP_S, max_tokens=MAX_TOKENS, stats_path=None):
-        self.stats = HourlyStats(stats_path); self._pending = collections.deque()   # (created_t, mint) waiting for the 20-min mark
+    def __init__(self, keep_s=KEEP_S, max_tokens=MAX_TOKENS, stats_path=None, creators_path=':memory:'):
+        self.stats = HourlyStats(stats_path); self.creator_db = CreatorDB(creators_path); self._pending = collections.deque()   # (created_t, mint) waiting for the 20-min mark
         self.trades = collections.OrderedDict(); self.created = {}; self.migrated = {}; self.gaps = []; self.meta = {}
         self._creators = collections.defaultdict(list); self._seen = collections.OrderedDict()
         self.keep_s, self.max_tokens = keep_s, max_tokens; self.lock = threading.Lock(); self.last_msg = None
@@ -31,7 +32,8 @@ class LiveStore:
                     self.created.setdefault(m, t); self.meta[m] = {k: e[k] for k in ('name', 'symbol', 'uri', 'creator')}
                     self._creators[e['creator']].append((t, m)); self.trades.setdefault(m, [])
                     if m not in self.created or self.created[m] == t: self._pending.append((t, m))
-                elif kind == 'M': self.migrated.setdefault(m, t)
+                elif kind == 'M':
+                    self.migrated.setdefault(m, t); self.creator_db.migrated(m, t)
                 elif kind == 'T' and e['vtok'] > 0 and e['vsol'] > 0:
                     L = self.trades.setdefault(m, [])
                     L.append({'t': t, 'slot': slot, 'wallet': e['wallet'], 'side': e['side'], 'sol': e['sol'], 'tokens': e['tokens'],
@@ -43,7 +45,11 @@ class LiveStore:
     def _finalize(self, now):
         while self._pending and self._pending[0][0] <= now - WINDOW_S:
             tc, m = self._pending.popleft()
-            if m in self.created: self.stats.add(tc, self.trades.get(m) or [], (self.meta.get(m) or {}).get('creator'))
+            if m in self.created:
+                meta = self.meta.get(m) or {}; L = self.trades.get(m) or []
+                self.stats.add(tc, L, meta.get('creator'))
+                try: self.creator_db.add(m, meta.get('creator'), tc, meta.get('symbol'), L, self.migrated.get(m))
+                except Exception: pass   # the history must never break the live feed
         self.stats.prune_and_save(now)
 
     def _prune(self, now):

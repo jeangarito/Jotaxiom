@@ -40,6 +40,11 @@ class T(unittest.TestCase):
         r3 = dict(REP, quote='not SOL (other quote token)', context={'applies': False, 'block0_base_rates': REP['context']['block0_base_rates']})
         s3 = '\n'.join(A.summarize(r3)); self.assertNotIn('15.4%', s3); self.assertIn('do not apply', s3); self.assertIn('curve units, not SOL', s3); self.assertNotIn('75.8 SOL', s3)
 
+    def test_creator_history_line(self):
+        r = dict(REP, creator_history={'previous_tokens': 12, 'previous_tokens_24h': 7, 'migrated': 0, 'creator_sold_90pct_in_20m': 9, 'never_traded': 3})
+        s = '\n'.join(A.summarize(r)); self.assertIn('12 earlier tokens (7 in 24h)', s); self.assertIn('9 where the creator sold 90%+', s)
+        s2 = '\n'.join(A.summarize(dict(REP, creator_history={'previous_tokens': 0, 'recorded_since_utc': '2026-12-01 00:00'}))); self.assertIn('no earlier tokens', s2)
+
     def test_prefers_sol_curves(self):
         rec = [{'mint': 'A', 'trades': 300, 'sol_curve': False}, {'mint': 'B', 'trades': 50, 'sol_curve': True}, {'mint': 'C', 'trades': 40, 'sol_curve': True}]
         self.assertEqual([t['mint'] for t in A.pick(rec, 2, 20)], ['B', 'C']); self.assertEqual([t['mint'] for t in A.pick(rec, 2, 20, prefer_sol=False)], ['A', 'B'])

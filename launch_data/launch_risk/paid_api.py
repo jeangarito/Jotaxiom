@@ -24,11 +24,11 @@ NETWORK = {'solana': SOLANA_MAINNET_CAIP2, 'solana-devnet': SOLANA_DEVNET_CAIP2}
 MINT_RX = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
 
 ROUTES = {'GET /v1/token/*': {'accepts': {'scheme': 'exact', 'payTo': PAY_TO, 'price': PRICE, 'network': NETWORK},
-                              'description': 'pump.fun launch facts for one token (creator, bundle, holders, activity, migration). Facts, not advice.'}}
+                              'description': 'pump.fun launch facts for one token (creator and creator track record, block-0 buying, holders, activity, migration). Facts, not advice.'}}
 
 
 def build_app(store=None, facilitator=None, start_listener=True):
-    store = store or LiveStore(stats_path=os.environ.get('STATS_FILE', 'stats.json'))
+    store = store or LiveStore(stats_path=os.environ.get('STATS_FILE', 'stats.json'), creators_path=os.environ.get('CREATORS_DB', 'creators.sqlite'))
     if facilitator is not None: fac = facilitator
     elif os.environ.get('FACILITATOR_URL'): fac = HTTPFacilitatorClient(FacilitatorConfig(url=os.environ['FACILITATOR_URL']))
     else: raise SystemExit('FACILITATOR_URL is required: an x402 facilitator that supports the chosen Solana network')

@@ -20,6 +20,7 @@ python3 -m launch_risk.report DATA.csv.gz MINT --age 300 [--fondeo fondeo.csv]
 | Block | Facts |
 |---|---|
 | launch | creator, how much the creator bought and already sold, supply bought by others in the launch block (bundle), tokens the same creator launched in the last 24 h |
+| creator_history | **creator track record** (since recording started, kept 30 days): earlier tokens (24 h, 7 d, total), how many migrated, reached 200 SOL in 20 min, never traded, where the creator sold 90%+ within 20 min, heavy block-0 buying; last 5 tokens |
 | launch_block | **block 0**: share of supply bought in the creation slot by wallets other than the creator, total share, number of those wallets, and a bucket (none / 0-5% / 5-15% / 15%+) |
 | holders | top 10 share of supply, unique buyers, share of the first 10 buyers already selling |
 | activity | trades, distinct buyers and sell share in the last minute, market cap, peak, distance from peak and from the launch price |

@@ -32,6 +32,13 @@ def summarize(r):
                       else ("; historical rates do not apply (not a SOL-quoted curve)" if r.get('quote') != 'SOL' else '')))
     else:
         out.append('  block 0: not observed (the recorder missed the creation), unknown')
+    CH = r.get('creator_history')
+    if CH is not None:
+        if CH.get('previous_tokens'):
+            out.append(f"  creator track record: {CH['previous_tokens']} earlier tokens ({CH.get('previous_tokens_24h')} in 24h), {CH.get('migrated')} migrated, "
+                       f"{CH.get('creator_sold_90pct_in_20m')} where the creator sold 90%+ in 20 min, {CH.get('never_traded')} never traded")
+        else:
+            out.append(f"  creator track record: no earlier tokens seen since {CH.get('recorded_since_utc')}")
     if H: out.append(f"  holders: top 10 hold {H.get('top10_pct_supply')}%, {H.get('unique_buyers')} buyers, first 10 buyers already selling: {round(100 * (H.get('first10_buyers_already_selling') or 0))}%")
     sol = (r.get('quote') or 'SOL') == 'SOL'
     if not sol: out.append('  note: this curve is not quoted in SOL (other token or mayhem curve)')

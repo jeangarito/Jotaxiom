@@ -67,6 +67,9 @@ def report(ds, mint, t=None, age=None, fondeo_rows=None, creators=None):
         'disclaimer': 'Facts only, not a prediction or investment advice. In our own tests no single fact turned into a profitable trading rule; '
                       'tokens with heavy block-0 buying reached higher market caps more often, but buying them after launch still lost money on average.',
     }
+    if dev and getattr(ds, 'creator_db', None) is not None:
+        try: out['creator_history'] = ds.creator_db.history(dev, now=t0, exclude=mint, as_of=t)
+        except Exception: pass
     if fondeo_rows: out['early_buyer_funding'] = funders_block(fondeo_rows)
     return out
 

@@ -40,6 +40,31 @@ class T(unittest.TestCase):
         self.assertEqual(r['buckets']['15%+'], {'n': 1, 'reached_200_pct': 100.0})
         self.assertEqual(LiveStore(stats_path=path).stats.report(1e6, now=t0 + 1300)['totals']['sol_observed'], 1)   # survives a restart
 
+    def test_creator_history(self):
+        from launch_risk.creators import CreatorDB
+        db = CreatorDB(); t0 = 1_000_000.0
+        T = lambda t, slot, w, side, tok, price: {'t': t, 'slot': slot, 'wallet': w, 'side': side, 'tokens': tok, 'price': price, 'sol_curve': True}
+        db.add('A', 'DEV', t0, 'AAA', [T(t0, 5, 'DEV', 'buy', 50e6, 3e-8), T(t0, 5, 'S1', 'buy', 200e6, 5e-8), T(t0 + 60, 9, 'DEV', 'sell', 50e6, 2.5e-7)])
+        db.add('B', 'DEV', t0 + 3600, 'BBB', [])                                          # never traded
+        db.add('C', 'OTHER', t0, 'CCC', [T(t0, 5, 'OTHER', 'buy', 10e6, 3e-8)])
+        db.migrated('A', t0 + 7200)
+        h = db.history('DEV', now=t0 + 10_000, as_of=t0 + 10_000)
+        self.assertEqual((h['previous_tokens'], h['never_traded'], h['migrated'], h['reached_200_sol_in_20m']), (2, 1, 1, 1))
+        self.assertEqual((h['creator_sold_90pct_in_20m'], h['heavy_block0_15pct']), (1, 1))
+        self.assertEqual(h['last'][1]['block0_bucket'], '15%+'); self.assertEqual(h['last'][1]['creator_sold_pct_20m'], 100)
+        self.assertEqual(db.history('DEV', now=t0 + 10_000, as_of=t0 + 5000)['migrated'], 0)    # migration not yet happened at that time
+        self.assertEqual(db.history('DEV', now=t0 + 1, exclude='A')['previous_tokens'], 0)    # only tokens created before
+        self.assertEqual(db.history('NOBODY', now=t0 + 10_000)['previous_tokens'], 0)
+
+    def test_live_feeds_creator_history(self):
+        st = LiveStore(); t0 = 1_000_000.0
+        st.on_notification(note('s1', 10, create_ev(), trade_ev(DEV, 1, 1.0, 30e6, 31.0, 1.043e9, 1.0)), t0)
+        st.on_notification(note('s9', 900, trade_ev(B2, 1, 0.1, 1e6, 31.1, 1.04e9, 1.1)), t0 + 1300)          # 20 min later -> finalized
+        h = st.creator_db.history(b58(DEV), now=t0 + 2000)
+        self.assertEqual(h['previous_tokens'], 1); self.assertEqual(h['last'][0]['symbol'], 'FLY')
+        r = report(st, b58(MINT), t=t0 + 1300)
+        self.assertIn('creator_history', r); self.assertEqual(r['creator_history']['previous_tokens'], 0)   # its own token is excluded
+
     def test_late_first_trade_is_none_not_unknown(self):
         from launch_risk.stats import HourlyStats
         h = HourlyStats(); t0 = 1_000_000.0
