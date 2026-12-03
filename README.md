@@ -8,7 +8,7 @@ Everything runs in **paper mode**: no real money and no wallet connected. The go
 
 ## New: Launch Survival (built from Dec 1, 2026, for the CoinGecko × Superteam "Long Tail" hackathon)
 
-**Live:** <http://5.222.6.238:8080/survival> · JSON: <http://5.222.6.238:8080/v1/survival> · both free.
+**Live:** <https://5.222.6.238.sslip.io/survival> · JSON: <https://5.222.6.238.sslip.io/v1/survival> · both free.
 
 > **Launches sniped 15%+ in block 0 survive 4.7x less often: 1.7% still traded $1,000+ on day 7 after migrating, vs 8.0% of launches with less or no block-0 buying.**
 > SOL-curve tokens that migrated from pump.fun to PumpSwap since Oct 30, 2026 (7,350 old enough to have a day 7). Same picture at every activity level: 4.8x less at $100/day, 4.7x at $1,000, 3.4x at $10,000, each far beyond chance (two-proportion z test, |z| = 7 to 20).
@@ -54,7 +54,7 @@ CoinGecko data is the core of the survival measure: without it we can see a toke
 
 ### How Solana is used
 - **Data source:** a recorder subscribes to the **pump.fun program on Solana mainnet** (websocket `logsSubscribe`) and decodes its Create, Trade and Complete (migration) events: mint, creator, wallet, amounts, slot, bonding-curve reserves. 35M+ trades recorded.
-- **Block 0:** the share of supply bought **in the creation slot** by wallets other than the creator. Buckets: none / 0–5% / 5–15% / 15%+ (the same rule as our live Block 0 Watch at [`/stats`](http://5.222.6.238:8080/stats)).
+- **Block 0:** the share of supply bought **in the creation slot** by wallets other than the creator. Buckets: none / 0–5% / 5–15% / 15%+ (the same rule as our live Block 0 Watch at [`/stats`](https://5.222.6.238.sslip.io/stats)).
 - **Migration:** the Complete event tells us when a token left the bonding curve for its **PumpSwap** pool (a Solana AMM), which is where CoinGecko measures its trading.
 - **SOL curves as the main view:** curves priced in another token behave differently (almost never sniped, and most die), so mixing them would blur the comparison. "All curves" is one click away.
 - **Payments (existing product):** the paid `/v1/token` endpoint charges USDC on Solana through **x402** (devnet for now).
@@ -78,7 +78,7 @@ python -m launch_risk.survival_page --data survival_out --html survival.html    
 ```
 About 200 CoinGecko calls (2 per token), a few minutes at 25 calls/minute.
 
-**What to expect from the sample:** it is for checking that the pipeline runs end to end, not for reproducing the finding. Of its 100 tokens, 39 are SOL curves (32 heavily sniped, only 7 others) and 22 have an unknown block 0 (created before the sample window, or no trades in 20 minutes), so the page will honestly say **"Not enough data yet for a fair comparison"** (it needs 100+ tokens on each side). The finding comes from all 22,042 migrations in our backup; its numbers are live at [`/v1/survival`](http://5.222.6.238:8080/v1/survival).
+**What to expect from the sample:** it is for checking that the pipeline runs end to end, not for reproducing the finding. Of its 100 tokens, 39 are SOL curves (32 heavily sniped, only 7 others) and 22 have an unknown block 0 (created before the sample window, or no trades in 20 minutes), so the page will honestly say **"Not enough data yet for a fair comparison"** (it needs 100+ tokens on each side). The finding comes from all 22,042 migrations in our backup; its numbers are live at [`/v1/survival`](https://5.222.6.238.sslip.io/v1/survival).
 To make your own sample from a full recorder backup: `python -m launch_risk.sample --backup <dir> --day 2026-11-20 --n 100 --seed 1 --out sample_data`.
 
 **2. The page in a server** (same data folder):
@@ -115,7 +115,7 @@ Facts about any new pump.fun token (creator and track record, block-0 buying, ho
 
 ## Status
 - Paper trading only (bot paused).
-- API public on devnet: <http://5.222.6.238:8080>.
+- API public on devnet: <https://5.222.6.238.sslip.io> (HTTPS; the same API also answers on plain `http://5.222.6.238:8080`).
 - Built and operated by one person, with an AI assistant.
 
 ---

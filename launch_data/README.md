@@ -1,15 +1,15 @@
 # pump.fun Launch Data for Agents
 
-**Status (2026-11-28):** public on Solana **devnet** at `http://5.222.6.238:8080` (live pump.fun data through a Solana websocket RPC). First paid call settled on devnet: [transaction](https://explorer.solana.com/tx/45V25ZhqBcWEKootfAqri7wPJTj83xX52iRz9GD65Rg1R5zqsLrGVmz3m7Mau747vdqX7mjjRAiyJ1GzwiPsBjVJ?cluster=devnet) ($0.002 test USDC, x402 `exact` scheme). Mainnet after more testing.
+**Status (2026-11-28):** public on Solana **devnet** at `https://5.222.6.238.sslip.io` (live pump.fun data through a Solana websocket RPC). First paid call settled on devnet: [transaction](https://explorer.solana.com/tx/45V25ZhqBcWEKootfAqri7wPJTj83xX52iRz9GD65Rg1R5zqsLrGVmz3m7Mau747vdqX7mjjRAiyJ1GzwiPsBjVJ?cluster=devnet) ($0.002 test USDC, x402 `exact` scheme). Mainnet after more testing.
 
 Try it:
 ```bash
-curl http://5.222.6.238:8080/health                 # free
-curl "http://5.222.6.238:8080/v1/recent?minutes=5"   # free: tokens in memory
-curl "http://5.222.6.238:8080/v1/stats?hours=24"    # free: Block 0 Watch (page: http://5.222.6.238:8080/stats)
-curl http://5.222.6.238:8080/v1/survival            # free: Launch Survival, CoinGecko data (page: http://5.222.6.238:8080/survival)
-curl -i http://5.222.6.238:8080/v1/token/<MINT>     # 402 Payment Required -> pay with x402 (devnet USDC)
-python examples/demo_agent.py run --api http://5.222.6.238:8080 --tokens 3 --budget 0.01
+curl https://5.222.6.238.sslip.io/health                 # free
+curl "https://5.222.6.238.sslip.io/v1/recent?minutes=5"   # free: tokens in memory
+curl "https://5.222.6.238.sslip.io/v1/stats?hours=24"    # free: Block 0 Watch (page: https://5.222.6.238.sslip.io/stats)
+curl https://5.222.6.238.sslip.io/v1/survival            # free: Launch Survival, CoinGecko data (page: https://5.222.6.238.sslip.io/survival)
+curl -i https://5.222.6.238.sslip.io/v1/token/<MINT>     # 402 Payment Required -> pay with x402 (devnet USDC)
+python examples/demo_agent.py run --api https://5.222.6.238.sslip.io --tokens 3 --budget 0.01
 ```
 
 Facts about a pump.fun token that an agent can buy per call. **No buy/sell advice**: every field is a measured fact with a note on how it was measured.
