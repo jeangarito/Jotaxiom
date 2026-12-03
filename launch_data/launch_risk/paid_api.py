@@ -4,11 +4,12 @@
 Env: PAY_TO (public receiving address; never a private key), PRICE (default $0.002), NETWORK (solana-devnet | solana),
      FACILITATOR_URL (an x402 facilitator that supports that Solana network), WS_URL (websocket; may hold an API key, never printed).
 Run: uvicorn launch_risk.paid_api:create_app --factory --host 0.0.0.0 --port 8080"""
-import asyncio, os, re, time
+import asyncio, json, os, re, time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from .stats_page import stats_html
+from .survival_page import survival_html
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient, FacilitatorConfig
 from x402.http.middleware import fastapi_payment_middleware
@@ -25,6 +26,21 @@ MINT_RX = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
 
 ROUTES = {'GET /v1/token/*': {'accepts': {'scheme': 'exact', 'payTo': PAY_TO, 'price': PRICE, 'network': NETWORK},
                               'description': 'pump.fun launch facts for one token (creator and creator track record, block-0 buying, holders, activity, migration). Facts, not advice.'}}
+
+
+class _JsonFile:
+    """Reads a JSON file written by another process (the daily survival job) and re-reads it only when it changes."""
+    def __init__(self, path): self.path, self.mtime, self.data = path, None, None
+
+    def get(self):
+        try: m = os.path.getmtime(self.path)
+        except OSError: return None
+        if m != self.mtime:
+            try:
+                with open(self.path) as f: self.data = json.load(f)
+                self.mtime = m
+            except (OSError, json.JSONDecodeError): pass
+        return self.data
 
 
 def build_app(store=None, facilitator=None, start_listener=True):
@@ -64,6 +80,23 @@ def build_app(store=None, facilitator=None, start_listener=True):
     def stats_page():
         with store.lock: r = store.stats.report(24 * 14)
         return stats_html(r)
+
+    surv_dir = os.environ.get('SURVIVAL_DIR', 'survival_data')
+    surv, surv_meta = _JsonFile(os.path.join(surv_dir, 'survival.json')), _JsonFile(os.path.join(surv_dir, 'scan_meta.json'))
+
+    @app.get('/v1/survival')
+    def survival_json():
+        """Free: Launch Survival. Share of migrated pump.fun tokens still trading on day 1/3/7/14/30, by block-0 bucket.
+        Market data from the CoinGecko API (attribution required when shown); block-0 data from our recorder."""
+        r = surv.get()
+        if r is None: raise HTTPException(503, 'survival data not ready yet')
+        return dict(r, attribution='Data provided by CoinGecko (https://www.coingecko.com/en/api)', damaged_files_skipped=(surv_meta.get() or {}).get('damaged_files_skipped', []))
+
+    @app.get('/survival', response_class=HTMLResponse)
+    def survival_page(g: str = 'sol_curve_only', t: int = 0):
+        r = surv.get()
+        if r is None: return HTMLResponse('<p>Launch Survival: data not ready yet.</p>', status_code=503)
+        return survival_html(r, g, t or None, surv_meta.get())
 
     @app.get('/v1/recent')
     def recent(minutes: float = 10, limit: int = 50):

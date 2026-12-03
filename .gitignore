@@ -1,0 +1,16 @@
+# secrets: never commit
+.env
+*.env
+!.env.example
+wallet.json
+*.key
+# generated data
+survival_data/
+survival_out/
+cg_cache.json
+tokens.json
+*.sqlite
+stats.json
+# python
+__pycache__/
+.venv/

@@ -50,6 +50,21 @@ class T(unittest.TestCase):
         r = self.c.get('/v1/stats'); self.assertEqual(r.status_code, 200); self.assertIn('totals', r.json())
         p = self.c.get('/stats'); self.assertEqual(p.status_code, 200); self.assertIn('Block 0 Watch', p.text)
 
+    def test_survival_free(self):
+        import tempfile
+        from test_survival import synthetic_report
+        d = tempfile.mkdtemp(); os.environ['SURVIVAL_DIR'] = d
+        try:
+            c = TestClient(build_app(LiveStore(), FakeFacilitator(), start_listener=False))
+            self.assertEqual(c.get('/v1/survival').status_code, 503)                     # not ready yet: no crash
+            with open(os.path.join(d, 'survival.json'), 'w') as f: json.dump(synthetic_report(), f)
+            r = c.get('/v1/survival'); self.assertEqual(r.status_code, 200); self.assertIn('CoinGecko', r.json()['attribution'])
+            self.assertIn('<b>SOL curves (main view)</b>', c.get('/survival').text)   # default view is SOL curves
+            p = c.get('/survival?g=sol_curve_only&t=10000'); self.assertEqual(p.status_code, 200); self.assertIn('Launch Survival', p.text)
+            self.assertNotIn('payment-required', {k.lower() for k in p.headers})
+        finally:
+            del os.environ['SURVIVAL_DIR']
+
     def test_bad_payment_header_rejected(self):
         r = self.c.get('/v1/token/' + b58(MINT), headers={'PAYMENT-SIGNATURE': 'not-base64!!'}); self.assertIn(r.status_code, (400, 402))
 

@@ -2,40 +2,120 @@
 
 **Research on Solana memecoin launches (pump.fun → PumpSwap), and pay-per-call launch data for AI agents.**
 
-Jotaxiom is a personal research project. Everything runs in **paper mode**: no real money and no wallet connected. The goal is to measure ideas with real on-chain data before risking anything.
+Everything runs in **paper mode**: no real money and no wallet connected. The goal is to measure ideas with real on-chain data before risking anything.
 
-## What it does
+---
 
-### 1. On-chain recorder
-A small always-on service listens to the pump.fun program on Solana and saves every event:
-- token creations (name, symbol, creator, metadata);
-- every buy and sell, with wallet, size and bonding-curve reserves;
-- migrations to PumpSwap and the pool prices after them;
-- social links from token metadata (X, Telegram, website).
+## New: Launch Survival (built from Dec 1, 2026, for the CoinGecko × Superteam "Long Tail" hackathon)
 
-So far: **35M+ trades** and **300k+ tokens** recorded.
+**Live:** <http://5.222.6.238:8080/survival> · JSON: <http://5.222.6.238:8080/v1/survival> · both free.
 
-### 2. Paper-trading bot
-A bot watches new coins in real time, applies entry filters (dev holdings, bundles, holder concentration, buy pressure, volume, anti-rug checks) and simulates buys and sells with realistic fees and slippage. Several "profiles" run side by side, so different rule sets can be compared on the same market.
+> **Launches sniped 15%+ in block 0 survive 4.7x less often: 1.7% still traded $1,000+ on day 7 after migrating, vs 8.0% of launches with less or no block-0 buying.**
+> SOL-curve tokens that migrated from pump.fun to PumpSwap since Oct 30, 2026 (7,350 old enough to have a day 7). Same picture at every activity level: 4.8x less at $100/day, 4.7x at $1,000, 3.4x at $10,000, each far beyond chance (two-proportion z test, |z| = 7 to 20).
 
-### 3. Measuring before changing
-Every new idea is tested first in **shadow mode**: the bot keeps trading with its current rules, and a report shows what the new rule *would* have done on the same trades. A rule is only switched on once it holds up in both halves of the data.
+Many pump.fun launches are "sniped": in the same Solana block the token is created (block 0), wallets other than the creator buy a large share of the supply. Our earlier research showed that heavily sniped launches reach higher market caps far more often in their first 20 minutes. **Launch Survival asks what happens after**: once those tokens migrate to a PumpSwap pool, does anyone still trade them a day, a week, a month later?
 
-## What the data has taught so far
-- **Exit tuning does not fix bad entries.** Tighter or looser stop-losses (5% to 70%), take-profit at 2x, trailing exits, scaling out and a "moonbag" all failed to turn losing entries into winners.
-- **Copying "smart wallets" does not work** once survivorship bias is removed. Some wallets really are consistently early, but following them even 0.5 s later does not pay in every period.
-- **Speed is the edge.** On 43,254 tokens (Nov 22-25), simulated buys with a 0.5 s reaction lost money at every entry level; the gains go to wallets that buy in the very first block.
-- **Block 0 matters.** Tokens where other wallets bought 15%+ of the supply in the creation block reached ~$14k market cap about 15x more often than tokens with no block-0 buying, on each of the 4 days. pump.fun adds a block0 fee on 2026-12-04; we will measure the change.
-- **Runners pay for everything**, but the facts a bot sees at entry do not tell which ones they will be.
+It joins two sources nobody has put together:
+- **Solana, from our own recorder:** every creation, trade and migration of the pump.fun program, so we know exactly who bought in block 0 and how much.
+- **CoinGecko onchain API:** each token's PumpSwap pool and its daily USD volume, day by day after migration.
 
-The paper-trading bot is paused while we look for an edge that holds in both halves of the data.
+| Headline and chart | Chart and table | Phone (dark mode) |
+|---|---|---|
+| ![Headline](docs/survival_headline.png) | ![Chart and table](docs/survival_chart_table.png) | ![Phone](docs/survival_phone_dark.png) |
 
-## Launch Data API for agents (x402)
-The research became a product: facts about any new pump.fun token (creator, block-0 buying, holders, activity, migration, data quality) that an AI agent can buy per call with USDC through **x402**, with no account or API key. See [`launch_data/`](launch_data/).
+### What was built since Dec 1
+All of this is new; nothing below existed before the hackathon:
+
+| File | What it does |
+|---|---|
+| [`launch_data/launch_risk/survival.py`](launch_data/launch_risk/survival.py) | The study: `scan` (recorder backup → migrated tokens + block-0 bucket), `enrich` (CoinGecko pools + daily OHLCV, resumable, call budget, retries), `report` (survival tables) |
+| [`launch_data/launch_risk/survival_page.py`](launch_data/launch_risk/survival_page.py) | The page: plain-language finding with a significance test, chart, table, examples linked to GeckoTerminal, method notes. Also renders a static HTML file |
+| [`launch_data/launch_risk/sample.py`](launch_data/launch_risk/sample.py) | Makes a small reproducible sample of the recorder data so anyone can run the study |
+| [`launch_data/launch_risk/paid_api.py`](launch_data/launch_risk/paid_api.py) | Two **free** routes added: `/survival` (page) and `/v1/survival` (JSON) |
+| [`launch_data/deploy/survival_daily.sh`](launch_data/deploy/survival_daily.sh) | Daily update job (cron 06:41 UTC): new migrations and new milestones only |
+| `launch_data/tests/test_survival.py`, `test_sample.py` | 18 new tests (no network, no keys) |
+
+Already existing before Dec 1 and reused: the pump.fun recorder, the event decoder, the block-0 rule from Block 0 Watch, and the x402 API server.
+
+### How the CoinGecko API is used
+CoinGecko data is the core of the survival measure: without it we can see a token migrate, but not whether anyone trades it afterwards (our recorder only sees the pump.fun program, not the PumpSwap pools).
+
+| Endpoint (onchain, network `solana`) | Used for |
+|---|---|
+| `GET /onchain/networks/solana/tokens/{mint}/pools` | Find the token's PumpSwap pool (dex id `pumpswap`; if several, the one with the most liquidity) |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/day?limit=60` | Daily USD volume of that pool. A day with no candle counts as 0 volume |
+
+- **Alive on day N** = the pool traded at least $1,000 (also shown: $100 and $10,000) during the UTC day *migration day + N*, for N = 1, 3, 7, 14, 30.
+- **Why volume and not liquidity:** after migration the liquidity is locked, so dead pools keep showing ~$1–2k of liquidity with zero trades. Volume shows real activity.
+- **Economical with calls:** a token is fetched once it is 2 days old, and re-fetched only when it reaches a new milestone (day 3, 7, 14, 30). The full first run used ~36k calls; the daily job is capped at 15k. Rate is paced (200/min by default) with retries on 408/429/5xx. No workarounds of the rate limits.
+- **Attribution:** "Data provided by CoinGecko" with a link sits next to the chart and at the bottom of the page, and in the JSON (`attribution` field).
+- CoinGecko data is shown **only on the free page and JSON**. The paid `/v1/token` endpoint does not use or resell it.
+- Works with a paid key (`COINGECKO_PLAN=pro`, default) or a free Demo key (`COINGECKO_PLAN=demo`, keep `--per-minute 25`).
+
+### How Solana is used
+- **Data source:** a recorder subscribes to the **pump.fun program on Solana mainnet** (websocket `logsSubscribe`) and decodes its Create, Trade and Complete (migration) events: mint, creator, wallet, amounts, slot, bonding-curve reserves. 35M+ trades recorded.
+- **Block 0:** the share of supply bought **in the creation slot** by wallets other than the creator. Buckets: none / 0–5% / 5–15% / 15%+ (the same rule as our live Block 0 Watch at [`/stats`](http://5.222.6.238:8080/stats)).
+- **Migration:** the Complete event tells us when a token left the bonding curve for its **PumpSwap** pool (a Solana AMM), which is where CoinGecko measures its trading.
+- **SOL curves as the main view:** curves priced in another token behave differently (almost never sniped, and most die), so mixing them would blur the comparison. "All curves" is one click away.
+- **Payments (existing product):** the paid `/v1/token` endpoint charges USDC on Solana through **x402** (devnet for now).
+
+### Run it yourself
+Python 3.10+. Launch Survival itself needs only the standard library.
+```bash
+git clone https://github.com/jeangarito/Jotaxiom.git
+cd Jotaxiom/launch_data
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt            # only needed for the HTTP API and its tests
+python -m unittest discover -s tests       # 37 tests, no network, no keys
+```
+
+**1. The study on a sample of our recorder data** (100 tokens picked at random with a fixed seed among all tokens that migrated on 2026-11-20; only public on-chain facts, no CoinGecko data):
+```bash
+cp .env.example .env                       # put your own CoinGecko key in .env (never commit it)
+set -a; . ./.env; set +a
+python -m launch_risk.survival all --backup sample_data --out survival_out --per-minute 25
+python -m launch_risk.survival_page --data survival_out --html survival.html     # prints the finding, writes the page
+```
+About 200 CoinGecko calls (2 per token), a few minutes at 25 calls/minute.
+
+**What to expect from the sample:** it is for checking that the pipeline runs end to end, not for reproducing the finding. Of its 100 tokens, 39 are SOL curves (32 heavily sniped, only 7 others) and 22 have an unknown block 0 (created before the sample window, or no trades in 20 minutes), so the page will honestly say **"Not enough data yet for a fair comparison"** (it needs 100+ tokens on each side). The finding comes from all 22,042 migrations in our backup; its numbers are live at [`/v1/survival`](http://5.222.6.238:8080/v1/survival).
+To make your own sample from a full recorder backup: `python -m launch_risk.sample --backup <dir> --day 2026-11-20 --n 100 --seed 1 --out sample_data`.
+
+**2. The page in a server** (same data folder):
+```bash
+SURVIVAL_DIR=survival_out uvicorn launch_risk.paid_api:create_app --factory --port 8080
+# open http://127.0.0.1:8080/survival and http://127.0.0.1:8080/v1/survival
+```
+
+### Honest notes
+- **Correlations, not causes.** Sniped tokens may differ in other ways (who launches them, how fast they migrate). The page never claims sniping *causes* the drop.
+- The headline is only called a difference when a two-proportion z test says it is unlikely to be chance (95%), and only with 100+ tokens on each side.
+- Day 30 has few tokens outside the 15%+ bucket so far; the chart draws those points dashed and labels them "few tokens".
+- 2,451 migrated tokens have no PumpSwap pool on CoinGecko and are listed, not counted. 16 hourly recorder files were damaged and are skipped (listed on the page).
+- pump.fun adds a block-0 fee on 2026-12-04; the page has a "created after the fee" view that fills in day by day.
+
+---
+
+## The rest of the project (before Dec 1)
+
+### On-chain recorder
+A small always-on service listens to the pump.fun program on Solana and saves every event: token creations, every buy and sell with wallet, size and curve reserves, migrations to PumpSwap, and social links from metadata. So far: **35M+ trades** and **300k+ tokens**.
+
+### Paper-trading bot
+A bot watches new coins in real time, applies entry filters and simulates buys and sells with realistic fees and slippage. Every new idea is tested first in **shadow mode**, and is only switched on once it holds up in both halves of the data. The bot is paused while we look for an edge that holds.
+
+### What the data has taught so far
+- **Exit tuning does not fix bad entries.** Stops from 5% to 70%, take-profit at 2x, trailing exits and a moonbag all failed to turn losing entries into winners.
+- **Copying "smart wallets" does not work** once survivorship bias is removed.
+- **Speed is the edge.** On 43,254 tokens (Nov 22–25), simulated buys with a 0.5 s reaction lost money at every entry level; the gains go to wallets that buy in the very first block.
+- **Block 0 matters, both ways.** Tokens where others bought 15%+ in block 0 reached ~$14k market cap about 15x more often in their first 20 minutes, but after migrating they stop trading far sooner (Launch Survival, above).
+
+### Launch Data API for agents (x402)
+Facts about any new pump.fun token (creator and track record, block-0 buying, holders, activity, migration, data quality) that an AI agent can buy per call with USDC through **x402**, with no account or API key. Free: `/health`, `/v1/recent`, `/v1/stats` + `/stats` (Block 0 Watch), `/v1/survival` + `/survival`. See [`launch_data/`](launch_data/).
 
 ## Status
 - Paper trading only (bot paused).
-- Launch Data API: public on devnet (`http://5.222.6.238:8080`), pay-per-call with x402.
+- API public on devnet: <http://5.222.6.238:8080>.
 - Built and operated by one person, with an AI assistant.
 
 ---
