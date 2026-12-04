@@ -10,8 +10,9 @@ Everything runs in **paper mode**: no real money and no wallet connected. The go
 
 **Live:** <https://5.222.6.238.sslip.io/survival> · JSON: <https://5.222.6.238.sslip.io/v1/survival> · both free.
 
-> **Launches sniped 15%+ in block 0 survive 4.7x less often: 1.7% still traded $1,000+ on day 7 after migrating, vs 8.0% of launches with less or no block-0 buying.**
-> SOL-curve tokens that migrated from pump.fun to PumpSwap since Oct 30, 2026 (7,350 old enough to have a day 7). Same picture at every activity level: 4.8x less at $100/day, 4.7x at $1,000, 3.4x at $10,000, each far beyond chance (two-proportion z test, |z| = 7 to 20).
+> **Launches sniped 15%+ in block 0 survive 4–5x less often after migrating to PumpSwap.**
+> Dec 4: 1.8% still traded $1,000+ on day 7, vs 7.8% of launches with less or no block-0 buying (4.3x). Dec 2: 1.7% vs 8.0% (4.7x, 7,350 SOL-curve tokens old enough to have a day 7).
+> The live page recomputes this every day as more tokens reach day 7, so the exact number moves a little. On Dec 2 the picture was the same at every activity level: 4.8x less at $100/day, 4.7x at $1,000, 3.4x at $10,000, each far beyond chance (two-proportion z test, |z| = 7 to 20).
 
 Many pump.fun launches are "sniped": in the same Solana block the token is created (block 0), wallets other than the creator buy a large share of the supply. Our earlier research showed that heavily sniped launches reach higher market caps far more often in their first 20 minutes. **Launch Survival asks what happens after**: once those tokens migrate to a PumpSwap pool, does anyone still trade them a day, a week, a month later?
 
@@ -33,9 +34,30 @@ All of this is new; nothing below existed before the hackathon:
 | [`launch_data/launch_risk/sample.py`](launch_data/launch_risk/sample.py) | Makes a small reproducible sample of the recorder data so anyone can run the study |
 | [`launch_data/launch_risk/paid_api.py`](launch_data/launch_risk/paid_api.py) | Two **free** routes added: `/survival` (page) and `/v1/survival` (JSON) |
 | [`launch_data/deploy/survival_daily.sh`](launch_data/deploy/survival_daily.sh) | Daily update job (cron 06:41 UTC): new migrations and new milestones only |
-| `launch_data/tests/test_survival.py`, `test_sample.py` | 18 new tests (no network, no keys) |
+| [`launch_data/launch_risk/shift.py`](launch_data/launch_risk/shift.py) | **Block Shift Watch** (Dec 4): block 0 vs blocks 1-2 vs 3-5, counted from the exact creation slot, per day (see below) |
+| `launch_data/tests/test_survival.py`, `test_sample.py`, `test_shift.py` | 23 new tests (no network, no keys) |
 
 Already existing before Dec 1 and reused: the pump.fun recorder, the event decoder, the block-0 rule from Block 0 Watch, and the x402 API server.
+
+### Also new: Block Shift Watch (did sniping move to block 1?)
+pump.fun started a block-0 fee on Dec 4, 2026, starting very low and rising every couple of days. The obvious worry: snipers simply buy one block later.
+Block 0 Watch takes the slot of the *first trade* as block 0, which would hide that move, so `shift.py` counts from the **exact creation slot** of the
+CreateEvent: block 0, blocks 1-2 (~0.4-0.8 s later) and blocks 3-5. For each UTC day: the share of SOL-curve launches where other wallets bought 15%+
+of the supply in each window. It is on the live page, section "After the fee: did sniping move to block 1?".
+
+Baseline from our recorder, before the fee:
+
+| Created (UTC) | SOL launches | 15%+ in block 0 | in blocks 1-2 | in blocks 3-5 | in blocks 0-5 | Block 0 empty, bought in 1-2 |
+|---|---|---|---|---|---|---|
+| Nov 29 | 11,337 | 17.6% | 0.7% | 0.9% | 22.3% | 11.4% |
+| Nov 30 | 11,668 | 17.1% | 0.8% | 0.8% | 21.2% | 10.9% |
+| Dec 1 | 12,735 | 15.6% | 0.7% | 0.8% | 19.9% | 10.7% |
+| Dec 2 | 13,129 | 16.0% | 0.7% | 0.8% | 20.5% | 10.2% |
+| Dec 3 | 14,190 | 14.5% | 0.8% | 0.9% | 18.9% | 10.2% |
+
+Two things to keep in mind when reading the days after the fee: heavy block-0 buying was **already drifting down** before it (19-21% in late November),
+so not every later drop is the fee's doing; and about 10% of launches have always had their first outside buy in blocks 1-2 (small amounts), so that
+column needs a jump, not just a non-zero value, to show a move. Our own data only; no CoinGecko data in this table.
 
 ### How the CoinGecko API is used
 CoinGecko data is the core of the survival measure: without it we can see a token migrate, but not whether anyone trades it afterwards (our recorder only sees the pump.fun program, not the PumpSwap pools).
@@ -54,6 +76,7 @@ CoinGecko data is the core of the survival measure: without it we can see a toke
 
 ### How Solana is used
 - **Data source:** a recorder subscribes to the **pump.fun program on Solana mainnet** (websocket `logsSubscribe`) and decodes its Create, Trade and Complete (migration) events: mint, creator, wallet, amounts, slot, bonding-curve reserves. 35M+ trades recorded.
+- **Exact slots:** Block Shift Watch counts block 0 and blocks 1-5 from the creation slot in the CreateEvent, so a move of snipers to block 1 after pump.fun's block-0 fee can be seen.
 - **Block 0:** the share of supply bought **in the creation slot** by wallets other than the creator. Buckets: none / 0–5% / 5–15% / 15%+ (the same rule as our live Block 0 Watch at [`/stats`](https://5.222.6.238.sslip.io/stats)).
 - **Migration:** the Complete event tells us when a token left the bonding curve for its **PumpSwap** pool (a Solana AMM), which is where CoinGecko measures its trading.
 - **SOL curves as the main view:** curves priced in another token behave differently (almost never sniped, and most die), so mixing them would blur the comparison. "All curves" is one click away.
@@ -66,7 +89,7 @@ git clone https://github.com/jeangarito/Jotaxiom.git
 cd Jotaxiom/launch_data
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt            # only needed for the HTTP API and its tests
-python -m unittest discover -s tests       # 37 tests, no network, no keys
+python -m unittest discover -s tests       # 42 tests, no network, no keys
 ```
 
 **1. The study on a sample of our recorder data** (100 tokens picked at random with a fixed seed among all tokens that migrated on 2026-11-20; only public on-chain facts, no CoinGecko data):
@@ -91,8 +114,9 @@ SURVIVAL_DIR=survival_out uvicorn launch_risk.paid_api:create_app --factory --po
 - **Correlations, not causes.** Sniped tokens may differ in other ways (who launches them, how fast they migrate). The page never claims sniping *causes* the drop.
 - The headline is only called a difference when a two-proportion z test says it is unlikely to be chance (95%), and only with 100+ tokens on each side.
 - Day 30 has few tokens outside the 15%+ bucket so far; the chart draws those points dashed and labels them "few tokens".
-- 2,451 migrated tokens have no PumpSwap pool on CoinGecko and are listed, not counted. 16 hourly recorder files were damaged and are skipped (listed on the page).
-- pump.fun adds a block-0 fee on 2026-12-04; the page has a "created after the fee" view that fills in day by day.
+- About 2,500 migrated tokens have no PumpSwap pool on CoinGecko and are counted apart, not mixed in (exact number on the page). 16 hourly recorder files were damaged and are skipped (listed on the page), plus single unreadable lines (counted in `shift.json`).
+- pump.fun added a block-0 fee on 2026-12-04; the page has a "created after the fee" view that fills in day by day.
+- The survival buckets use the Block 0 Watch rule (block 0 = slot of the first trade), so after the fee a launch sniped only in block 1 still counts as sniped there. Block Shift Watch is the view that separates the blocks.
 
 ---
 

@@ -94,6 +94,42 @@ def _chart(r, group, t, w=720, h=260, cls='wide'):
     return ''.join(out)
 
 
+def _shift_section(r):
+    """After the fee: did sniping move from block 0 to blocks 1-2? Daily table from launch_risk.shift (our recorder only)."""
+    sh = r.get('shift') or {}; D = sh.get('days') or {}
+    if not D: return ''
+    fee = sh.get('fee_day') or r.get('fee_day'); days = sorted(D)
+    before = [d for d in days if d < fee][-7:]; after = [d for d in days if d >= fee]
+    cols = (('block0', 'heavy_15_pct'), ('blocks1_2', 'heavy_15_pct'), ('blocks3_5', 'heavy_15_pct'), ('blocks0_5', 'heavy_15_pct'))
+    def val(d, w, k): return D[d][w] if k is None else D[d][w][k]
+    def avg(ds, w, k=None):
+        n = sum(D[d]['sol_curves'] for d in ds)
+        if not n: return None
+        return round(sum((val(d, w, k) or 0) * D[d]['sol_curves'] for d in ds) / n, 1)
+    def md(d): return ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')[int(d[5:7]) - 1] + ' ' + str(int(d[8:]))
+    def row(label, ds, bold=False):
+        n = sum(D[d]['sol_curves'] for d in ds)
+        cells = [avg(ds, w, k) for w, k in cols] + [avg(ds, 'block0_empty_but_bought_in_blocks1_2_pct')]
+        tag = 'th' if bold else 'td'
+        return (f'<tr><{tag}>{_e(label)}</{tag}><td>{n:,}</td>' + ''.join(f'<td>{"-" if v is None else f"{v:g}%"}</td>' for v in cells) + '</tr>')
+    rows = (row('Week before', before, True) if before else '')
+    rows += ''.join(row(md(d) + (' (fee)' if d == fee else ''), [d]) for d in (before[-2:] + after)[-14:])
+    note = ('No day after the fee is complete yet: the table fills in day by day.' if not after else
+            'pump.fun raises the fee every couple of days, starting very low, so early days may show little change.')
+    nbad = sum((sh.get('unreadable_lines_skipped') or {}).values())
+    if nbad: note += f' {nbad:,} unreadable recorder lines were skipped.'
+    return f"""<h2>After the fee: did sniping move to block 1?</h2>
+<p>pump.fun charges a fee in block 0 from {_e(fee)}. If snipers simply buy one block later, block 0 empties and blocks 1-2 fill up.
+Each column: share of SOL-curve launches where wallets other than the creator bought 15%+ of the supply in that window,
+counted from the <b>exact creation slot</b>.</p>
+<div class="wrap"><table class="shift"><tr><th>Created</th><th>Tokens</th><th>B0</th><th>B1-2</th><th>B3-5</th><th>B0-5</th><th>Moved</th></tr>{rows}</table></div>
+<p class="muted">Created = UTC day of creation; "Week before" = the 7 days before the fee{(' (' + md(before[0]) + ' to ' + md(before[-1]) + ')') if before else ''}. Tokens = SOL-curve launches. B0 = block 0, B1-2 = blocks 1-2, B3-5 = blocks 3-5, B0-5 = all six together. Moved = nothing bought by others in block 0,
+but bought in blocks 1-2 (any amount).</p>
+<p class="muted">{_e(note)} Our own pump.fun recorder on Solana; no CoinGecko data in this table. JSON: <code>/v1/survival</code> (field <code>shift</code>).
+Note: the survival buckets above take block 0 as the slot of the first trade (the Block 0 Watch rule), so after the fee a launch sniped
+only in block 1 still lands in a sniped bucket; this table is the one that separates the blocks.</p>"""
+
+
 def survival_html(r, group='sol_curve_only', t=None, meta=None):
     group = group if group in GROUPS else 'sol_curve_only'
     t = t if t in r['thresholds_usd'] else r['main_threshold_usd']
@@ -125,7 +161,7 @@ main{{max-width:780px;margin:0 auto;padding:24px 16px 48px}} h1{{font-size:1.6re
 table{{border-collapse:collapse;width:100%;margin:8px 0 8px;font-variant-numeric:tabular-nums;font-size:.95rem}}
 td,th{{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;white-space:nowrap}} svg{{width:100%;height:auto}}
 .grid{{stroke:var(--line)}} .lbl{{fill:var(--muted);font-size:11px}} .wrap{{overflow-x:auto}} svg.narrow{{display:none}} @media (max-width:560px){{svg.wide{{display:none}} svg.narrow{{display:block}}}} .nav{{font-size:.9rem;margin:4px 0}}
-.dot{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}} .credit{{font-size:.85rem}} code{{font-size:.9em}}</style></head><body><main>
+.dot{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}} .credit{{font-size:.85rem}} code{{font-size:.9em}} table.shift{{font-size:.85rem}} table.shift td,table.shift th{{padding:6px 2px}} table.shift td:first-child,table.shift th:first-child{{white-space:normal}}</style></head><body><main>
 <h1>Launch Survival</h1>
 <p class="muted">pump.fun tokens on Solana, after they migrate to PumpSwap: which ones still trade a week or a month later? Split by how much
 of the supply other wallets bought <b>in the same block the token was created</b> (block 0).</p>
@@ -137,6 +173,7 @@ of the supply other wallets bought <b>in the same block the token was created</b
 <p class="muted">Each cell: share of tokens whose PumpSwap pool traded at least {_usd(t)} during that UTC day after migration (tokens counted).
 A day only counts once it is complete. Dashed segments and hollow dots mean fewer than {FEW} tokens that day: read them as anecdotes, not findings.
 The headline only calls a difference real when it is unlikely to be chance (two-proportion test, 95%). These are correlations, not causes.</p>
+{_shift_section(r)}
 <h2>Why SOL curves are the main view</h2><p>Most pump.fun curves are priced in SOL. Curves priced in another token behave differently
 (they almost never get block-0 buying, and most of them die), so mixing them in would blur the comparison. "All curves" shows everything.</p>
 <h2>Why volume and not liquidity</h2><p>When a token migrates, its pool liquidity stays locked. Dead tokens keep showing about $1-2k of liquidity with zero trades,

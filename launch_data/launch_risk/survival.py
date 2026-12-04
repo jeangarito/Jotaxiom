@@ -324,7 +324,10 @@ def main(argv=None):
         try: enrich(_load(P('tokens.json'), {}), cache, cg, checkpoint=lambda c: _save(P('cg_cache.json'), c))   # filled in place
         finally: _save(P('cg_cache.json'), cache); print(f'enrich: {cg.calls} CoinGecko calls this run')
     if a.step in ('report', 'all'):
-        r = survival_report(_load(P('tokens.json'), {}), _load(P('cg_cache.json'), {})); _save(P('survival.json'), r)
+        r = survival_report(_load(P('tokens.json'), {}), _load(P('cg_cache.json'), {}))
+        sh = _load(P('shift.json'), {})                                # block shift after the fee (launch_risk.shift), if computed
+        if sh: r['shift'] = {k: v for k, v in sh.items() if k != 'raw_days'}
+        _save(P('survival.json'), r)
         c = r['counts']; print(f"report: {c['checked']} checked, {c['no_pumpswap_pool']} without PumpSwap pool, {c['waiting']} waiting")
         print('  SOL curves only, $1,000/day:')
         for b in BUCKETS:

@@ -12,5 +12,6 @@ echo "== $(date -u +%FT%TZ) start"
 nice -n 19 ionice -c3 python3 -m launch_risk.survival scan --out "$OUT" || { echo "scan failed"; exit 1; }
 ( set -a; . "$HOME/launch-api/coingecko.env"; set +a
   nice -n 19 python3 -m launch_risk.survival enrich --out "$OUT" --max-calls 15000 )
+nice -n 19 ionice -c3 python3 -m launch_risk.shift --out "$OUT" || echo "shift failed (report continues)"   # block 0 vs blocks 1-5, own data only
 python3 -m launch_risk.survival report --out "$OUT"
 echo "== $(date -u +%FT%TZ) end"
