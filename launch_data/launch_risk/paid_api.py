@@ -1,6 +1,7 @@
 """Pay-per-call API (x402, official Solana Foundation SDK) over the live store.
   GET /health                 free
   GET /v1/token/{mint}?age=   paid: PRICE in USDC per call, to PAY_TO, on NETWORK (x402 'exact' scheme, settled by the facilitator)
+                              + a `webacy` risk block (snipers, bundlers, holders, authorities) when WEBACY_API_KEY is set
 Env: PAY_TO (public receiving address; never a private key), PRICE (default $0.002), NETWORK (solana-devnet | solana),
      FACILITATOR_URL (an x402 facilitator that supports that Solana network), WS_URL (websocket; may hold an API key, never printed).
 Run: uvicorn launch_risk.paid_api:create_app --factory --host 0.0.0.0 --port 8080"""
@@ -17,6 +18,7 @@ from x402.mechanisms.svm.exact import ExactSvmServerScheme
 from x402.mechanisms.svm.constants import SOLANA_MAINNET_CAIP2, SOLANA_DEVNET_CAIP2
 from .live import LiveStore, listen
 from .report import report
+from . import webacy
 
 PAY_TO = os.environ.get('PAY_TO', 'CxZ3DU7yj4twWn6mgf6Txx2ZiZDMJMUZ7UdwraHi4F4')
 PRICE = os.environ.get('PRICE', '$0.002').strip()
@@ -43,7 +45,9 @@ class _JsonFile:
         return self.data
 
 
-def build_app(store=None, facilitator=None, start_listener=True):
+def build_app(store=None, facilitator=None, start_listener=True, risk=None):
+    """risk: a webacy.WebacyClient (tests); default from WEBACY_API_KEY, or None = no `webacy` block."""
+    risk = risk if risk is not None else webacy.from_env()
     store = store or LiveStore(stats_path=os.environ.get('STATS_FILE', 'stats.json'), creators_path=os.environ.get('CREATORS_DB', 'creators.sqlite'))
     if facilitator is not None: fac = facilitator
     elif os.environ.get('FACILITATOR_URL'): fac = HTTPFacilitatorClient(FacilitatorConfig(url=os.environ['FACILITATOR_URL']))
@@ -69,7 +73,8 @@ def build_app(store=None, facilitator=None, start_listener=True):
         with store.lock:
             return {'ok': store.last_msg is not None and now - store.last_msg < 60, 'tokens_in_memory': len(store.trades),
                     'last_message_age_s': round(now - store.last_msg, 1) if store.last_msg else None, 'gaps_last_hour': sum(1 for g in store.gaps if g > now - 3600),
-                    'price_per_call': PRICE, 'network': NETWORK, 'pay_to': PAY_TO}
+                    'price_per_call': PRICE, 'network': NETWORK, 'pay_to': PAY_TO,
+                    'webacy': {'enabled': risk is not None, 'calls': risk.calls if risk else 0}}
 
     @app.get('/v1/stats')
     def stats(hours: float = 72):
@@ -110,6 +115,7 @@ def build_app(store=None, facilitator=None, start_listener=True):
         creators = store.creators()
         with store.lock: r = report(store, mint, age=age, creators=creators)
         if 'error' in r: raise HTTPException(404, r['error'])
+        if risk is not None: r['webacy'] = webacy.token_block(risk, mint, deadline_s=3.0)   # outside the store lock; cached per token
         return r
 
     app.state.store = store
