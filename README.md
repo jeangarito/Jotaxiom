@@ -135,7 +135,7 @@ A bot watches new coins in real time, applies entry filters and simulates buys a
 - **Block 0 matters, both ways.** Tokens where others bought 15%+ in block 0 reached ~$14k market cap about 15x more often in their first 20 minutes, but after migrating they stop trading far sooner (Launch Survival, above).
 
 ### Launch Data API for agents (x402)
-Facts about any new pump.fun token (creator and track record, block-0 buying, holders, activity, migration, data quality) that an AI agent can buy per call with USDC through **x402**, with no account or API key. Optional: a `webacy` block in `/v1/token` with Webacy's sniper, bundler, holder and authority checks for the token (set `WEBACY_API_KEY`; see `launch_risk/webacy.py`). Free: `/health`, `/v1/recent`, `/v1/stats` + `/stats` (Block 0 Watch), `/v1/survival` + `/survival`. See [`launch_data/`](launch_data/).
+Facts about any new pump.fun token (creator and track record, block-0 buying, holders, activity, migration, data quality) that an AI agent can buy per call with USDC through **x402**, with no account or API key. Optional, with `WEBACY_API_KEY`: the free **Webacy Benchmark** at `/webacy` + `/v1/webacy` (Webacy's sniper/bundler flags vs our block-0 measurement and day-7 survival; `python -m launch_risk.webacy_bench all --data survival_data --max-calls 100`), and a `webacy` block in `/v1/token` with Webacy's sniper, bundler, holder and authority checks for the token (set `WEBACY_API_KEY`; see `launch_risk/webacy.py`). Free: `/health`, `/v1/recent`, `/v1/stats` + `/stats` (Block 0 Watch), `/v1/survival` + `/survival`. See [`launch_data/`](launch_data/).
 
 ## Status
 - Paper trading only (bot paused).

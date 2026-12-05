@@ -1,5 +1,6 @@
 """Pay-per-call API (x402, official Solana Foundation SDK) over the live store.
   GET /health                 free
+  GET /webacy, /v1/webacy     free: Webacy Benchmark (launch_risk.webacy_bench)
   GET /v1/token/{mint}?age=   paid: PRICE in USDC per call, to PAY_TO, on NETWORK (x402 'exact' scheme, settled by the facilitator)
                               + a `webacy` risk block (snipers, bundlers, holders, authorities) when WEBACY_API_KEY is set
 Env: PAY_TO (public receiving address; never a private key), PRICE (default $0.002), NETWORK (solana-devnet | solana),
@@ -11,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from .stats_page import stats_html
 from .survival_page import survival_html
+from .webacy_page import webacy_html
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient, FacilitatorConfig
 from x402.http.middleware import fastapi_payment_middleware
@@ -102,6 +104,21 @@ def build_app(store=None, facilitator=None, start_listener=True, risk=None):
         r = surv.get()
         if r is None: return HTMLResponse('<p>Launch Survival: data not ready yet.</p>', status_code=503)
         return survival_html(r, g, t or None, surv_meta.get())
+
+    bench = _JsonFile(os.path.join(surv_dir, 'webacy_bench.json'))
+
+    @app.get('/v1/webacy')
+    def webacy_json():
+        """Free: Webacy Benchmark. Webacy's Solana sniper/bundler flags vs our block-0 measurement and CoinGecko-based survival."""
+        r = bench.get()
+        if r is None: raise HTTPException(503, 'webacy benchmark not ready yet')
+        return dict(r, attribution=[webacy.ATTRIBUTION, 'Data provided by CoinGecko (https://www.coingecko.com/en/api)'])
+
+    @app.get('/webacy', response_class=HTMLResponse)
+    def webacy_page():
+        r = bench.get()
+        if r is None: return HTMLResponse('<p>Webacy Benchmark: data not ready yet.</p>', status_code=503)
+        return webacy_html(r)
 
     @app.get('/v1/recent')
     def recent(minutes: float = 10, limit: int = 50):

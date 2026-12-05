@@ -14,4 +14,9 @@ nice -n 19 ionice -c3 python3 -m launch_risk.survival scan --out "$OUT" || { ech
   nice -n 19 python3 -m launch_risk.survival enrich --out "$OUT" --max-calls 15000 )
 nice -n 19 ionice -c3 python3 -m launch_risk.shift --out "$OUT" || echo "shift failed (report continues)"   # block 0 vs blocks 1-5, own data only
 python3 -m launch_risk.survival report --out "$OUT"
+# Webacy Benchmark (optional): only if ~/launch-api/webacy.env holds WEBACY_API_KEY. Small daily budget (Demo plan: 500 calls/month).
+if [ -f "$HOME/launch-api/webacy.env" ]; then
+  ( set -a; . "$HOME/launch-api/webacy.env"; set +a
+    python3 -m launch_risk.webacy_bench all --data "$OUT" --max-calls "${WEBACY_DAILY_CALLS:-15}" ) || echo "webacy benchmark failed (survival unaffected)"
+fi
 echo "== $(date -u +%FT%TZ) end"
