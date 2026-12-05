@@ -40,8 +40,13 @@ We record every pump.fun launch on Solana (35M+ trades, 300k+ tokens) and sell p
    This gives Webacy an independent, reproducible check of its Solana holder analysis on thousands of real launches, with honest notes (correlation, not cause; significance tests; minimum sample sizes), like our current pages.
 3. **Risk gate in our copy-trading bot (paper mode).** Before the bot copies a leader's buy, it checks the token (Contract Risk, Holder Analysis) and the leader wallet (Threat Risks). We will report how many simulated losses the gate would have avoided.
 
-## Already started
-The first piece is written and tested (not deployed yet, waiting for an API key): a Webacy client for `GET /trading-lite/{mint}?chain=sol`, with a per-token cache, pacing that respects plan limits, retries only on 429/5xx, and no retry once the monthly quota is used up. It adds a `webacy` block to `/v1/token` and can never break or delay the paid response by more than 3 s. 12 new tests, no network needed: [`launch_risk/webacy.py`](https://github.com/jeangarito/Jotaxiom/blob/main/launch_data/launch_risk/webacy.py).
+## Already built (code done and tested, waiting for an API key and live data)
+All three integrations below are written and tested, without network access or a key. What is left is real data, and the credits are for that.
+1. **`webacy` block in `/v1/token`:** a Webacy client for `GET /trading-lite/{mint}?chain=sol`. It caches each token's result, paces calls to the plan's limits, retries only on 429/5xx and stops once the monthly quota is used up. A slow or failing Webacy call never breaks the paid response and never delays it by more than 3 s ([`launch_risk/webacy.py`](https://github.com/jeangarito/Jotaxiom/blob/main/launch_data/launch_risk/webacy.py)).
+2. **Benchmark page:** free `/webacy` + `/v1/webacy`, built from a seeded sample that takes the same number of tokens from each block-0 bucket. It shows the agreement matrix (our block-0 bucket vs Webacy's sniper share), heavy-sniping recall and precision, and day-7 survival of flagged vs other tokens, with z tests and a minimum sample size before any claim. Planned to update daily from our survival job ([`launch_risk/webacy_bench.py`](https://github.com/jeangarito/Jotaxiom/blob/main/launch_data/launch_risk/webacy_bench.py)).
+3. **Risk gate in the copy-trading bot:** it runs in parallel with the bot's on-chain checks before each copied buy. It starts in **shadow mode**: it records on each paper position what Webacy would have blocked, and a report compares flagged positions with clean ones, including how much SOL the gate would have saved. It only starts blocking (`enforce`) if the numbers justify it.
+
+25 new tests across both repos, all without network access.
 
 Webacy also sells calls through x402, and so do we. An agent that pays for our facts already speaks the same protocol, which makes a Webacy + Jotaxiom pre-trade check a natural fit for agents.
 
@@ -56,9 +61,10 @@ Webacy also sells calls through x402, and so do we. An agent that pays for our f
 ## Timeline (within the 3-month window)
 | When | Deliverable |
 |---|---|
-| Week 1–2 | `webacy` block live in `/v1/token`, with tests and caching. Demo agent updated to show it |
-| Week 3–5 | Benchmark page + JSON: Webacy flags vs block-0 ground truth and survival, updated daily |
-| Week 6–8 | Risk gate in the paper copy-trading bot, with a before/after report |
+| Week 1 | API key in production: `webacy` block live in `/v1/token`, the bot's shadow gate on, first benchmark sample fetched |
+| Week 2–4 | Benchmark page public and updated daily; sample grows until each side has enough tokens with a complete day 7 |
+| Week 4–6 | Shadow report from the bot (flagged vs clean positions, SOL saved), then a decision on `enforce` |
+| Week 6–8 | Write-up + X thread with the results, whatever they show; Holder Analysis added if access is granted |
 | Every 2 weeks | Short update to Webacy on integration status (as required) |
 
 ## Co-marketing we can offer
