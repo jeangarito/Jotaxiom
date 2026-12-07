@@ -40,10 +40,15 @@ All of this is new; nothing below existed before the hackathon:
 Already existing before Dec 1 and reused: the pump.fun recorder, the event decoder, the block-0 rule from Block 0 Watch, and the x402 API server.
 
 ### Also new: Block Shift Watch (did sniping move to block 1?)
-pump.fun started a block-0 fee on Dec 4, 2026, starting very low and rising every couple of days. The obvious worry: snipers simply buy one block later.
+pump.fun's block-0 fee went live on Dec 4, 2026 at 21:09 UTC (time of pump.fun's post) at 1%, and rises every couple of days. pump.fun itself expects no impact
+until the fee ramps up, and says the final fee may be much higher or reach the following blocks. The obvious worry: snipers simply buy one block later.
 Block 0 Watch takes the slot of the *first trade* as block 0, which would hide that move, so `shift.py` counts from the **exact creation slot** of the
 CreateEvent: block 0, blocks 1-2 (~0.4-0.8 s later) and blocks 3-5. For each UTC day: the share of SOL-curve launches where other wallets bought 15%+
 of the supply in each window. It is on the live page, section "After the fee: did sniping move to block 1?".
+
+The fee exempts the creator's own buys, so a second way around it is to snipe through the dev wallet. The **Dev B0** column watches that:
+the share of launches where the creator itself bought 15%+ in block 0. If B0 goes down while Dev B0 goes up, sniping changed wallets, not habits.
+Fee steps are kept in `survival.py` (`FEE_STEPS`) and shown on the page. Dec 4 is a mixed day (the fee started at 21:09 UTC); Dec 5 is the first full day with it.
 
 Baseline from our recorder, before the fee:
 
@@ -89,7 +94,7 @@ git clone https://github.com/jeangarito/Jotaxiom.git
 cd Jotaxiom/launch_data
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt            # only needed for the HTTP API and its tests
-python -m unittest discover -s tests       # 42 tests, no network, no keys
+python -m unittest discover -s tests       # 43 tests, no network, no keys
 ```
 
 **1. The study on a sample of our recorder data** (100 tokens picked at random with a fixed seed among all tokens that migrated on 2026-11-20; only public on-chain facts, no CoinGecko data):
@@ -115,7 +120,7 @@ SURVIVAL_DIR=survival_out uvicorn launch_risk.paid_api:create_app --factory --po
 - The headline is only called a difference when a two-proportion z test says it is unlikely to be chance (95%), and only with 100+ tokens on each side.
 - Day 30 has few tokens outside the 15%+ bucket so far; the chart draws those points dashed and labels them "few tokens".
 - About 2,500 migrated tokens have no PumpSwap pool on CoinGecko and are counted apart, not mixed in (exact number on the page). 16 hourly recorder files were damaged and are skipped (listed on the page), plus single unreadable lines (counted in `shift.json`).
-- pump.fun added a block-0 fee on 2026-12-04; the page has a "created after the fee" view that fills in day by day.
+- pump.fun's block-0 fee went live on 2026-12-04 at 21:09 UTC (1%). "Created after the fee" uses that exact time; the page has that view and it fills in day by day.
 - The survival buckets use the Block 0 Watch rule (block 0 = slot of the first trade), so after the fee a launch sniped only in block 1 still counts as sniped there. Block Shift Watch is the view that separates the blocks.
 
 ---

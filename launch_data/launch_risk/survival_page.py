@@ -94,38 +94,65 @@ def _chart(r, group, t, w=720, h=260, cls='wide'):
     return ''.join(out)
 
 
+MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+
+
+def _md(d):
+    return MONTHS[int(d[5:7]) - 1] + ' ' + str(int(d[8:10]))
+
+
+def _fee_text(steps, fee_day):
+    """'Dec 4, 21:09 UTC at 1%' from the first fee step; falls back to the day when there are no steps."""
+    if not steps: return _md(fee_day) if fee_day else 'Dec 4'
+    a = steps[0]['from_utc']
+    return f"{_md(a)}, {a[11:16]} UTC at {steps[0]['fee']}"
+
+
 def _shift_section(r):
     """After the fee: did sniping move from block 0 to blocks 1-2? Daily table from launch_risk.shift (our recorder only)."""
     sh = r.get('shift') or {}; D = sh.get('days') or {}
     if not D: return ''
     fee = sh.get('fee_day') or r.get('fee_day'); days = sorted(D)
+    steps = sh.get('fee_steps') or r.get('fee_steps') or []
     before = [d for d in days if d < fee][-7:]; after = [d for d in days if d >= fee]
-    cols = (('block0', 'heavy_15_pct'), ('blocks1_2', 'heavy_15_pct'), ('blocks3_5', 'heavy_15_pct'), ('blocks0_5', 'heavy_15_pct'))
-    def val(d, w, k): return D[d][w] if k is None else D[d][w][k]
+    cols = (('block0', 'heavy_15_pct'), ('blocks1_2', 'heavy_15_pct'), ('blocks3_5', 'heavy_15_pct'), ('blocks0_5', 'heavy_15_pct'),
+            ('block0_empty_but_bought_in_blocks1_2_pct', None), ('dev_block0', 'heavy_15_pct'))
+    def val(d, w, k):
+        v = D[d].get(w)
+        return v if k is None else (v or {}).get(k)
     def avg(ds, w, k=None):
+        xs = [(val(d, w, k), D[d]['sol_curves']) for d in ds]
+        xs = [(v, n) for v, n in xs if v is not None and n]
+        n = sum(n for _, n in xs)
+        return round(sum(v * n for v, n in xs) / n, 1) if n else None
+    def label(d):
+        new = [s for s in steps if s['from_utc'][:10] == d]
+        if new: return f"{_md(d)} ({new[-1]['fee']} from {new[-1]['from_utc'][11:16]})"
+        now = [s for s in steps if s['from_utc'][:10] < d]
+        if now: return f"{_md(d)} (fee {now[-1]['fee']})"
+        return _md(d) + (' (fee)' if d == fee else '')
+    def row(lbl, ds, bold=False):
         n = sum(D[d]['sol_curves'] for d in ds)
-        if not n: return None
-        return round(sum((val(d, w, k) or 0) * D[d]['sol_curves'] for d in ds) / n, 1)
-    def md(d): return ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')[int(d[5:7]) - 1] + ' ' + str(int(d[8:]))
-    def row(label, ds, bold=False):
-        n = sum(D[d]['sol_curves'] for d in ds)
-        cells = [avg(ds, w, k) for w, k in cols] + [avg(ds, 'block0_empty_but_bought_in_blocks1_2_pct')]
         tag = 'th' if bold else 'td'
-        return (f'<tr><{tag}>{_e(label)}</{tag}><td>{n:,}</td>' + ''.join(f'<td>{"-" if v is None else f"{v:g}%"}</td>' for v in cells) + '</tr>')
+        return (f'<tr><{tag}>{_e(lbl)}</{tag}><td>{n:,}</td>' + ''.join(f'<td>{"-" if v is None else f"{v:g}%"}</td>' for v in (avg(ds, w, k) for w, k in cols)) + '</tr>')
     rows = (row('Week before', before, True) if before else '')
-    rows += ''.join(row(md(d) + (' (fee)' if d == fee else ''), [d]) for d in (before[-2:] + after)[-14:])
-    note = ('No day after the fee is complete yet: the table fills in day by day.' if not after else
-            'pump.fun raises the fee every couple of days, starting very low, so early days may show little change.')
+    rows += ''.join(row(label(d), [d]) for d in (before[-2:] + after)[-14:])
+    full = [d for d in after if not steps or d > steps[0]['from_utc'][:10]]
+    note = ('No full day with the fee yet: the table fills in day by day.' if not full else
+            'pump.fun raises the fee every couple of days, starting very low (pump.fun itself expects no impact at first), so early days may show little change.')
     nbad = sum((sh.get('unreadable_lines_skipped') or {}).values())
     if nbad: note += f' {nbad:,} unreadable recorder lines were skipped.'
+    mixed = (f" {_md(steps[0]['from_utc'])} is a mixed day: most of its launches came before the fee went live." if steps and steps[0]['from_utc'][11:16] != '00:00' else '')
+    hist = ', '.join(f"{_md(s['from_utc'])} {s['from_utc'][11:16]} UTC: {s['fee']}" for s in steps)
     return f"""<h2>After the fee: did sniping move to block 1?</h2>
-<p>pump.fun charges a fee in block 0 from {_e(fee)}. If snipers simply buy one block later, block 0 empties and blocks 1-2 fill up.
-Each column: share of SOL-curve launches where wallets other than the creator bought 15%+ of the supply in that window,
-counted from the <b>exact creation slot</b>.</p>
-<div class="wrap"><table class="shift"><tr><th>Created</th><th>Tokens</th><th>B0</th><th>B1-2</th><th>B3-5</th><th>B0-5</th><th>Moved</th></tr>{rows}</table></div>
-<p class="muted">Created = UTC day of creation; "Week before" = the 7 days before the fee{(' (' + md(before[0]) + ' to ' + md(before[-1]) + ')') if before else ''}. Tokens = SOL-curve launches. B0 = block 0, B1-2 = blocks 1-2, B3-5 = blocks 3-5, B0-5 = all six together. Moved = nothing bought by others in block 0,
-but bought in blocks 1-2 (any amount).</p>
-<p class="muted">{_e(note)} Our own pump.fun recorder on Solana; no CoinGecko data in this table. JSON: <code>/v1/survival</code> (field <code>shift</code>).
+<p>pump.fun's block-0 fee went live on {_e(_fee_text(steps, fee))} (the time of pump.fun's post) and rises every couple of days.
+If snipers simply buy one block later, block 0 empties and blocks 1-2 fill up. Each column: share of SOL-curve launches where wallets
+other than the creator bought 15%+ of the supply in that window, counted from the <b>exact creation slot</b>.</p>
+<div class="wrap"><table class="shift"><tr><th>Created</th><th>Tokens</th><th>B0</th><th>B1-2</th><th>B3-5</th><th>B0-5</th><th>Moved</th><th>Dev B0</th></tr>{rows}</table></div>
+<p class="muted">Created = UTC day of creation; "Week before" = the 7 days before the fee{(' (' + _md(before[0]) + ' to ' + _md(before[-1]) + ')') if before else ''}.{_e(mixed)} Tokens = SOL-curve launches. B0 = block 0, B1-2 = blocks 1-2, B3-5 = blocks 3-5, B0-5 = all six together. Moved = nothing bought by others in block 0,
+but bought in blocks 1-2 (any amount). Dev B0 = the creator itself bought 15%+ in block 0: the creator's own buys are exempt from the fee,
+so if snipers start buying through the dev wallet, B0 goes down and Dev B0 goes up.</p>
+<p class="muted">{('Fee steps: ' + _e(hist) + '. ') if hist else ''}{_e(note)} Our own pump.fun recorder on Solana; no CoinGecko data in this table. JSON: <code>/v1/survival</code> (field <code>shift</code>).
 Note: the survival buckets above take block 0 as the slot of the first trade (the Block 0 Watch rule), so after the fee a launch sniped
 only in block 1 still lands in a sniped bucket; this table is the one that separates the blocks.</p>"""
 
@@ -184,7 +211,7 @@ so liquidity would make almost every token look alive. Here a token is alive onl
 <li>{c['migrated']:,} migrations seen by the recorder; {c['checked']:,} checked with CoinGecko so far; {c['waiting']:,} waiting; {c['no_pumpswap_pool']:,} with no PumpSwap pool (left out, counted here).</li>
 <li>Block 0 not known: {unk}. "created_before_backup" = the token was created before our recorder data starts (2026-10-30).</li>
 <li>{len(bad)} hourly recorder files were damaged and skipped{(': ' + ', '.join(_e(b.replace('.jsonl.gz', '')) for b in bad)) if bad else ''}.</li>
-<li>pump.fun adds a block-0 fee on {_e(r['fee_day'])}. Tokens created after it: {after} so far (see "Created after the block-0 fee").</li>
+<li>pump.fun's block-0 fee went live on {_e(_fee_text(r.get('fee_steps'), r['fee_day']))}. Tokens created after it: {after} so far (see "Created after the block-0 fee").</li>
 <li>Updated {_e(r['generated_utc'])}. Facts only, not trading advice.</li></ul>
 <p class="muted">JSON: <code>/v1/survival</code> (free). Live block-0 sniping: <a href="/stats">/stats</a>. Code: github.com/jeangarito/Jotaxiom</p>
 <p class="credit">{CG_CREDIT}</p></main></body></html>"""

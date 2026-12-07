@@ -36,6 +36,9 @@ class Shift(unittest.TestCase):
             self.assertEqual(s['blocks3_5']['any_pct'], 33.3)              # 6% at slot +4
             self.assertEqual(s['blocks0_5']['heavy_15_pct'], 66.7)
             self.assertEqual(s['block0_empty_but_bought_in_blocks1_2_pct'], 33.3)
+            self.assertEqual(s['dev_block0']['any_pct'], 66.7)            # the creator's own block-0 buys: 3% and 1%, never counted as sniping
+            self.assertEqual(s['dev_block0']['heavy_15_pct'], 0.0)
+            self.assertEqual(s['dev_block0']['avg_share_pct'], 1.33)
 
     def test_unreadable_lines_are_skipped_and_counted(self):
         with tempfile.TemporaryDirectory() as d:
@@ -78,6 +81,14 @@ class Shift(unittest.TestCase):
             finally: SH.scan_days = orig
             self.assertEqual(calls, [['2026-11-11_05.jsonl.gz', '2026-11-12_05.jsonl.gz']])
             self.assertEqual(rep2['days'], rep['days'])
+            with open(os.path.join(out, 'shift.json')) as f: old = json.load(f)
+            old['version'] = 1                                                  # cache written before dev_block0 existed
+            with open(os.path.join(out, 'shift.json'), 'w') as f: json.dump(old, f)
+            calls.clear(); SH.scan_days = lambda files, log=print: (calls.append(len(files)), orig(files, log))[1]
+            try: rep3 = SH.update(d, out, log=lambda *a: None)
+            finally: SH.scan_days = orig
+            self.assertEqual(calls, [4])                                        # older cache: every day re-read
+            self.assertEqual(rep3['version'], SH.VERSION); self.assertEqual(rep3['days'], rep['days'])
 
 
     def test_page_section(self):
@@ -91,9 +102,18 @@ class Shift(unittest.TestCase):
         r['shift'] = {'fee_day': '2026-12-04', 'days': {'2026-12-02': day(20.0, 1.0), '2026-12-03': day(22.0, 1.0, 3000),
                                                          '2026-12-04': day(10.0, 12.0)}}
         h = survival_html(r)
-        self.assertIn('did sniping move to block 1?', h); self.assertIn('Dec 4 (fee)', h)
-        self.assertIn('<th>Week before</th><td>4,000</td><td>21.5%</td><td>1%</td>', h)
+        self.assertIn('did sniping move to block 1?', h); self.assertIn('Dec 4 (1% from 21:09)', h)
+        self.assertIn('Dec 4, 21:09 UTC at 1%', h); self.assertIn('Dec 4 is a mixed day', h); self.assertIn('No full day with the fee yet', h)
+        self.assertIn('<th>Week before</th><td>4,000</td><td>21.5%</td><td>1%</td>', h); self.assertIn('<th>Dev B0</th>', h)
+        r['shift']['days']['2026-12-05'] = dict(day(9.0, 13.0), dev_block0={'heavy_15_pct': 4.0})
+        h = survival_html(r); self.assertIn('Dec 5 (fee 1%)', h); self.assertIn('<td>4%</td></tr>', h); self.assertNotIn('No full day', h)
+        r.pop('fee_steps'); h = survival_html(r); self.assertIn('Dec 4 (fee)', h)    # older report without fee steps still renders
         self.assertIn('no CoinGecko data in this table', h)
+
+    def test_fee_start_is_the_exact_time(self):
+        import calendar
+        self.assertEqual(S.FEE_TS, calendar.timegm((2026, 12, 4, 21, 9, 0)))   # pump.fun's post: 5:09 p.m. Atlantic time
+        self.assertEqual(S.FEE_STEPS[0][0], '2026-12-04T21:09Z')
 
 
 if __name__ == '__main__':

@@ -25,6 +25,10 @@ THRESHOLDS = (100, 1000, 10000)
 MAIN_THRESHOLD = 1000
 BUCKETS = ('none', '0-5%', '5-15%', '15%+', 'unknown')
 FEE_DAY = '2026-12-04'
+# pump.fun's block-0 fee, one entry per step: (start UTC, epoch seconds, fee). Start = time of pump.fun's "now live" post on X
+# (5:09 p.m. Atlantic time = 21:09 UTC). Add a line here each time pump.fun announces a higher fee.
+FEE_STEPS = (('2026-12-04T21:09Z', 1796418540, '1%'),)
+FEE_TS = FEE_STEPS[0][1]
 CG_BASE = 'https://pro-api.coingecko.com/api/v3/onchain/networks/solana'
 CG_PLANS = {'pro': (CG_BASE, 'x-cg-pro-api-key'),                                       # paid plans (Analyst, Lite, Pro...)
             'demo': ('https://api.coingecko.com/api/v3/onchain/networks/solana', 'x-cg-demo-api-key')}   # free Demo key
@@ -257,7 +261,7 @@ def survival_report(tokens, cache, now=None):
                 mins.setdefault(g, {}).setdefault(t['bucket'], []).append((t['migrated_t'] - t['created_t']) / 60)
         if t['bucket'] == 'unknown': counts['bucket_unknown'][t['unknown_reason']] = counts['bucket_unknown'].get(t['unknown_reason'], 0) + 1
         age = _age_days(t['migrated_t'], min(now, e['fetched']))
-        cohort = 'after_fee' if _day(t['created_t'] or t['migrated_t'], 0) >= FEE_DAY else 'before_fee'
+        cohort = 'after_fee' if (t['created_t'] or t['migrated_t']) >= FEE_TS else 'before_fee'   # exact time, not the day
         vols = e['daily_volume_usd']
         for d in DAYS:
             if age < d + 1: continue
@@ -277,6 +281,7 @@ def survival_report(tokens, cache, now=None):
             'definition': f'alive on day N = the token\'s PumpSwap pool traded >= threshold USD during UTC day (migration day + N). '
                           f'Main threshold ${MAIN_THRESHOLD}. Liquidity is not used: it stays locked in dead pools.',
             'days': list(DAYS), 'thresholds_usd': list(THRESHOLDS), 'main_threshold_usd': MAIN_THRESHOLD, 'fee_day': FEE_DAY,
+            'fee_start_utc': FEE_STEPS[0][0], 'fee_steps': [{'from_utc': a, 'fee': c} for a, _, c in FEE_STEPS],
             'counts': counts, 'survival': groups, 'examples': examples,
             'median_minutes_to_migrate': {g: {b: round(sorted(v)[len(v) // 2], 1) for b, v in d.items()} for g, d in mins.items()},
             'sources': {'solana': 'pump.fun program events recorded by Jotaxiom (creations, trades, migrations)',
