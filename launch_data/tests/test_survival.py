@@ -233,7 +233,7 @@ class Page(unittest.TestCase):
     def test_bad_query_params_fall_back(self):
         from launch_risk.survival_page import survival_html
         h = survival_html(synthetic_report(), group='<script>', t=7)
-        self.assertNotIn('<script>', h); self.assertIn('$1,000/day', h)
+        self.assertNotIn('g=<script>', h); self.assertEqual(h.count('<script>'), 1); self.assertIn('$1,000/day', h)   # only our own script
 
 
 if __name__ == '__main__':
