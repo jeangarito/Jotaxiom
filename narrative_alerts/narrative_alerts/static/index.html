@@ -115,7 +115,7 @@ const nice = s => String(s || '').replace(/_/g, ' ');
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-access-key': S.key, ...(opts.headers || {}) } });
-  if (r.status === 401) { location.hash = '#/settings'; throw new Error('access key required'); }
+  if (r.status === 401) { setLive('locked'); if (location.hash !== '#/settings') location.hash = '#/settings'; const e = new Error('access key required'); e.locked = true; throw e; }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -244,7 +244,11 @@ async function renderStats() {
 function renderSettings() {
   const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && S.cfg.vapid_public_key;
   const cur = localStorage.minTier || S.cfg.alert_min_tier;
+  const keyPanel = S.cfg.needs_key ? `<div class="panel"><h3>Access key</h3>
+      ${S.key ? '' : '<p class="note" style="margin-top:0">Paste the access key you were given to see the alerts.</p>'}
+      <div class="row"><input type="password" id="key" value="${esc(S.key)}" placeholder="access key"><button class="btn" id="saveKey">Save</button></div></div>` : '';
   $('#view').innerHTML = `
+    ${S.key ? '' : keyPanel}
     <div class="panel"><h3>Color code</h3><div class="legend">
       ${S.order.map(k => { const t = S.tiers[k]; return `<div><span class="pill" style="--c:${t.color}">${esc(t.label)}</span><span class="note">score ${t.min_score}+</span></div>`; }).join('')}
     </div><p class="note">Score = 60% Claude's read of the story (who is involved, originality, timing, clarity) + 40% how the X post is doing (views, likes, reposts, replies, speed). Copycats are capped at Low. Tokens that fail the safety checks are never alerted.</p></div>
@@ -256,8 +260,10 @@ function renderSettings() {
       : `<p class="note">${S.cfg.vapid_public_key ? 'This browser does not support push notifications.' : 'Push is not configured on the server (VAPID keys missing).'}</p>`}
     </div>
     <div class="panel"><h3>Telegram</h3><p class="note" style="margin:0">${S.cfg.telegram ? 'Open your bot in Telegram and send <b>/start</b>' + (S.cfg.needs_key ? ' followed by your access key' : '') + '. Then <b>/min high</b> (or very_high, regular…) to choose the tier, <b>/last</b> for the latest, <b>/stop</b> to pause.' : 'Telegram is not configured on the server (TELEGRAM_BOT_TOKEN).'}</p></div>
-    ${S.cfg.needs_key ? `<div class="panel"><h3>Access key</h3><div class="row"><input type="password" id="key" value="${esc(S.key)}" placeholder="access key"><button class="btn ghost" id="saveKey">Save</button></div></div>` : ''}`;
-  if ($('#saveKey')) $('#saveKey').onclick = () => { S.key = $('#key').value.trim(); localStorage.accessKey = S.key; toast('Saved'); loadFeed(); };
+    ${S.key ? keyPanel : ''}
+`;
+  if ($('#saveKey')) $('#saveKey').onclick = async () => { S.key = $('#key').value.trim(); localStorage.accessKey = S.key;
+    try { await loadFeed(true); toast('Access key saved'); location.hash = '#/'; } catch (e) { toast(e.locked ? 'Wrong access key' : 'Saved, but the server did not answer', 'var(--very_bad)'); } };
   if (!pushOk) return;
   const state = $('#pushState');
   navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => state.textContent = s ? 'Notifications are on for this device.' : 'Notifications are off on this device.');
@@ -283,7 +289,7 @@ async function subscribe(onlyIfOn) {
   $('#pushState').textContent = `Notifications are on for this device (from ${S.tiers[min].label}).`; toast('Notifications on');
 }
 
-function setLive(ok) { $('#dot').classList.toggle('on', ok); $('#liveTxt').textContent = ok ? 'live' : 'offline'; }
+function setLive(ok) { $('#dot').classList.toggle('on', ok === true); $('#liveTxt').textContent = ok === true ? 'live' : ok === 'locked' ? 'locked · enter access key' : 'offline'; }
 function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : 'feed'; }
 async function render() {
   const r = route(); document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.r === r));
@@ -300,8 +306,8 @@ async function render() {
   S.cfg = await (await fetch('/api/config')).json();
   S.cfg.tiers.forEach(t => S.tiers[t.key] = t); S.order = S.cfg.tiers.map(t => t.key);
   window.addEventListener('hashchange', render); await render();
-  if (route() !== 'feed') loadFeed(true).catch(() => setLive(false));
-  setInterval(() => loadFeed(true).catch(() => setLive(false)), 10000);
+  if (route() !== 'feed') loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false));
+  setInterval(() => loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false)), 10000);
 })();
 </script>
 </body>
