@@ -101,6 +101,12 @@ It imports the recorder from `../launch_data` (same repo), so keep the folder in
 4. On your phone: open the URL in Chrome → menu → **Add to Home screen** → open the app → **Alerts** tab → enter the access key → **Enable notifications** → **Send test**.
    iPhone: iOS 16.4+, Share → Add to Home Screen first.
 
+### "See on pump" button (referral)
+Every safe token shows a **See on pump** button with the pump logo (feed card, token page, Telegram alert, and as an action on the phone
+notification). It opens `PUMP_LINK` (default `https://pump.fun/u/jotax5`); the link itself is never printed. The token page also says
+"New to pump? Sign up with code jotax5" (`PUMP_REF_CODE`, empty to hide). If you get a referral link that opens a specific coin, put `{mint}`
+in `PUMP_LINK`, e.g. `https://pump.fun/coin/{mint}?ref=jotax5`, and each button will open that coin. Unsafe tokens get no button.
+
 ### Telegram
 Put the bot token from @BotFather in `TELEGRAM_BOT_TOKEN`, start the service, then in Telegram send the bot `/start <ADMIN_TOKEN>`.
 Commands: `/min high` (or `very_high`, `regular`, `low`, `very_bad`), `/last`, `/status`, `/stop`.

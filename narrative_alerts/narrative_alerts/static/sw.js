@@ -7,12 +7,15 @@ self.addEventListener('push', e => {
   const veryHigh = d.tier === 'very_high';
   e.waitUntil(self.registration.showNotification(d.title || 'Narrative Alerts', {
     body: d.body || '', tag: d.tag, renotify: true, icon: '/icon-192.png', badge: '/icon-192.png',
-    data: { url: d.url || '/' }, requireInteraction: veryHigh, vibrate: veryHigh ? [200, 100, 200, 100, 400] : [150, 80, 150],
+    data: { url: d.url || '/', pump: d.pump_url },
+    actions: d.pump_url ? [{ action: 'pump', title: '💊 See on pump' }, { action: 'open', title: 'Details' }] : [], requireInteraction: veryHigh, vibrate: veryHigh ? [200, 100, 200, 100, 400] : [150, 80, 150],
   }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || '/';
+  const data = e.notification.data || {};
+  if (e.action === 'pump' && data.pump) { e.waitUntil(self.clients.openWindow(data.pump)); return; }
+  const url = data.url || '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const c of list) { if ('focus' in c) { c.navigate(url); return c.focus(); } }
     return self.clients.openWindow(url);

@@ -62,6 +62,10 @@ class Config:
     x_bearer_token: str = field(default_factory=lambda: _s('X_BEARER_TOKEN'))           # optional: official X API, adds mention search
     fxtwitter_base: str = field(default_factory=lambda: _s('FXTWITTER_BASE', 'https://api.fxtwitter.com'))
 
+    # "See on pump" button: referral link. {mint} is replaced by the token address if present in the template.
+    pump_link: str = field(default_factory=lambda: _s('PUMP_LINK', 'https://pump.fun/u/jotax5'))
+    pump_ref_code: str = field(default_factory=lambda: _s('PUMP_REF_CODE', 'jotax5'))
+
     # alerts
     alert_min_tier: str = field(default_factory=lambda: _s('ALERT_MIN_TIER', 'high'))
     telegram_bot_token: str = field(default_factory=lambda: _s('TELEGRAM_BOT_TOKEN'))
@@ -75,3 +79,6 @@ class Config:
 
     host: str = field(default_factory=lambda: _s('HOST', '127.0.0.1'))
     port: int = field(default_factory=lambda: _i('PORT', 8090))
+
+    def pump_url(self, mint: str) -> str:
+        return self.pump_link.replace('{mint}', mint)

@@ -55,7 +55,8 @@ def create_app(cfg: Config, db: DB, notifier=None) -> FastAPI:
     @app.get('/api/config')
     async def config(req: Request):
         return {'tiers': [INFO[k] for k in ORDER], 'alert_min_tier': cfg.alert_min_tier, 'vapid_public_key': cfg.vapid_public_key or None,
-                'needs_key': bool(cfg.admin_token), 'telegram': bool(cfg.telegram_bot_token)}
+                'needs_key': bool(cfg.admin_token), 'telegram': bool(cfg.telegram_bot_token),
+                'pump_link': cfg.pump_link, 'pump_ref_code': cfg.pump_ref_code}
 
     @app.get('/api/feed')
     async def feed(req: Request, tier: str = '', include_unsafe: int = 0, limit: int = 100, since: float = 0):
