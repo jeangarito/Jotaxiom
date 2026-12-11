@@ -85,6 +85,18 @@
   .pumpbtn.small { padding: 6px 11px 6px 8px; font-size: 13px; border-radius: 8px; }
   .pumpbtn.small svg { width: 18px; height: 18px; }
   .card .foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .iconbtn { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; width: 38px; height: 34px;
+             display: inline-flex; align-items: center; justify-content: center; cursor: pointer; margin-left: 8px; }
+  .iconbtn svg { width: 18px; height: 18px; }
+  .search { display: none; gap: 8px; padding: 8px 0 2px; }
+  .search.open { display: flex; }
+  .search input { flex: 1; min-width: 0; }
+  .tl { list-style: none; margin: 0; padding: 0; }
+  .tl li { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); align-items: baseline; flex-wrap: wrap; }
+  .tl li:last-child { border-bottom: 0; }
+  .tl .when { font-variant-numeric: tabular-nums; min-width: 128px; color: #c9cfdd; }
+  .tl .what { flex: 1; min-width: 180px; }
+  .big { font-size: 26px; font-weight: 800; }
   .tweet { background: var(--panel2); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; font-size: 14px; }
 </style>
 </head>
@@ -94,7 +106,13 @@
     <img class="logo" src="/icon.svg" alt="">
     <h1>Narrative Alerts</h1>
     <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">connecting…</span></div>
+    <button class="iconbtn" id="searchBtn" aria-label="Look up a token" title="Look up a token">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   </div>
+  <form class="search" id="search" autocomplete="off">
+    <input type="text" id="q" placeholder="Paste a token address, pump.fun link or ticker" enterkeyhint="search">
+    <button class="btn" type="submit">Look up</button>
+  </form>
   <nav>
     <a href="#/" data-r="feed">Feed</a>
     <a href="#/stats" data-r="stats">Results</a>
@@ -106,12 +124,20 @@
 
 <script>
 const S = { cfg: null, tiers: {}, order: [], filter: new Set(JSON.parse(localStorage.filter || '[]')), unsafe: localStorage.unsafe === '1',
-            items: [], lastTop: null, key: localStorage.accessKey || '' };
+            items: [], lastTop: null, key: localStorage.accessKey || '', sol: null };
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => n == null ? '?' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : Math.round(n).toString();
-const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.round(s / 60) + 'm' : (s / 3600).toFixed(1) + 'h'; };
+const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.round(s / 60) + 'm' : s < 86400 ? (s / 3600).toFixed(1) + 'h'
+  : s < 86400 * 60 ? Math.round(s / 86400) + ' days' : (s / 86400 / 30.4).toFixed(0) + ' months'; };
 const nice = s => String(s || '').replace(/_/g, ' ');
+const MINT = /[1-9A-HJ-NP-Za-km-z]{32,44}/;
+const usd = n => n == null || isNaN(n) ? '?' : '$' + fmt(n);
+// market cap in dollars: SOL amounts are converted with the SOL price saved with that check (or today's price for older checks)
+const mcUsd = (mcSol, ev) => { const p = (ev && (ev.data || {}).sol_usd) || S.sol; return mcSol == null ? '?' : p ? usd(mcSol * p) : Math.round(mcSol) + ' SOL'; };
+const when = t => t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '?';
+const dur = s => s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : s < 86400 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days';
+const pct = v => v == null ? '–' : `<span class="${v >= 0 ? 'good' : 'bad'}">${v >= 0 ? '+' : ''}${(+v).toFixed(1)}%</span>`;
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-access-key': S.key, ...(opts.headers || {}) } });
@@ -140,7 +166,7 @@ function card(ev) {
     <div class="row" style="margin-bottom:8px">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}</div>
     <div class="meta">
       ${x.kind === 'tweet' ? `<span>𝕏 <b>${fmt(x.views)}</b> views · <b>${fmt(x.likes)}</b> likes · <b>${fmt(x.reposts)}</b> reposts · <b>${fmt(x.replies)}</b> replies</span>` : ''}
-      <span>MC <b>${Math.round(m.mc_sol || 0)}</b> SOL</span><span>${ago(ev.evaluated_t)} ago</span>
+      <span><b>${mcUsd(m.mc_sol, ev)}</b> MC</span><span>${ago(ev.evaluated_t)} ago</span>
       ${ev.safety_passed ? `<span class="good">✓ safety</span>` : `<span class="bad">✗ ${esc(nice((fails[0] || {}).code))}</span>`}
       ${warns.length ? `<span class="warn">⚠ ${esc(warns.map(w => nice(w.code)).join(', '))}</span>` : ''}
     </div>${ev.safety_passed ? `<div class="foot">${pumpBtn(ev.mint, true)}</div>` : ''}</div>`;
@@ -153,7 +179,7 @@ async function loadFeed(silent) {
   if (silent && top && S.lastTop && top.id !== S.lastTop && top.alerted) {
     const t = S.tiers[top.tier]; toast(`${t.emoji} <b>${esc(t.label)}</b> · $${esc(top.symbol)} — ${esc((top.data.narrative || {}).summary || '')}`, t.color);
   }
-  S.lastTop = top ? top.id : S.lastTop; S.items = res.items;
+  S.lastTop = top ? top.id : S.lastTop; S.items = res.items; if (res.sol_usd) S.sol = res.sol_usd;
   setLive(true);
   if (route() === 'feed') renderFeed();
 }
@@ -173,58 +199,124 @@ function kv(label, value, cls = '') { return `<div class="kv"><div>${label}</div
 function bar(label, v, max, color) { return `<div class="kv"><div>${label} <b style="float:right">${v ?? '–'}${max === 10 ? '/10' : ''}</b></div>
   <div class="bar"><span style="width:${Math.max(0, Math.min(100, 100 * (v || 0) / max))}%;--c:${color}"></span></div></div>`; }
 
+const STATUS = { rated: 'Rated', blocked: 'Blocked by the safety checks', no_x_link: 'Skipped: no X link in the token', judge_failed: 'Claude could not read it' };
+
+function timeline(res) {
+  const evs = [...res.evals].reverse(), seen = res.seen, mk = res.market || {};
+  const launched = (evs[0] || {}).created_t || (seen || {}).launched_t || null;
+  const rows = [];
+  if (launched) rows.push(`<li><span class="when">${when(launched)}</span><span class="what"><b>Launched on pump.fun</b> <span class="note">${ago(launched)} ago</span></span></li>`);
+  evs.forEach(e => {
+    const m = ((e.data || {}).safety || {}).metrics || {}, f = (((e.data || {}).safety || {}).fails || [])[0];
+    const after = launched ? ` <span class="note">· ${dur(e.evaluated_t - launched)} after launch</span>` : '';
+    rows.push(`<li><span class="when">${when(e.evaluated_t)}</span><span class="what">
+      <b>${e.status === 'rated' ? 'Read and rated' : esc(STATUS[e.status] || nice(e.status))}</b>${after}<br>
+      ${e.status === 'rated' ? `${tierPill(e.tier)} <b>${Math.round(e.score)}</b>/100 · ` : ''}${m.mc_sol != null ? `<b>${mcUsd(m.mc_sol, e)}</b> MC then` : ''}
+      ${f ? `<br><span class="bad">✗ ${esc(f.detail)}</span>` : ''}${e.alerted ? ' · <span class="good">alert sent</span>' : ''}</span></li>`);
+  });
+  if (seen && seen.migrated_t) rows.push(`<li><span class="when">${when(seen.migrated_t)}</span><span class="what"><b>Bonding curve completed</b> (moved to PumpSwap)</span></li>`);
+  let head = '';
+  if (!evs.length && seen) head = `<p style="margin:0 0 8px">The bot saw this launch but has not checked it${seen.why_not_checked.length ? ':' : ' yet.'}</p>
+      ${seen.why_not_checked.length ? `<ul class="checks">${seen.why_not_checked.map(w => `<li class="warn">• ${esc(w)}</li>`).join('')}</ul>` : ''}
+      <p class="note">Seen so far: ${seen.trades} trades from ${seen.buyers} buyers.</p>`;
+  else if (!evs.length) head = `<p style="margin:0">The bot has not seen this token.</p><p class="note">It only checks fresh pump.fun launches with real activity
+      (its live feed keeps the last 3 hours). Older or quiet tokens never reach it.${mk.pair_created_t ? ` Its trading pool was created ${ago(mk.pair_created_t)} ago.` : ''}</p>`;
+  return `<div class="panel"><h3>What the bot did</h3>${head}${rows.length ? `<ul class="tl">${rows.join('')}</ul>` : ''}</div>`;
+}
+
+function nowPanel(res) {
+  const mk = res.market, rated = res.evals.filter(e => e.status === 'rated');
+  if (!mk || mk.mc_usd == null) return `<div class="panel" id="now"><h3>Right now</h3><p class="note" style="margin:0">No live market data for this token right now.</p></div>`;
+  const first = rated[rated.length - 1], m0 = first ? ((first.data.safety || {}).metrics || {}).mc_sol : null;
+  const p0 = first && ((first.data || {}).sol_usd || res.sol_usd), mc0 = m0 != null && p0 ? m0 * p0 : null, x = mc0 ? mk.mc_usd / mc0 : null;
+  const ch = mk.change_pct || {};
+  return `<div class="panel" id="now"><h3>Right now</h3>
+    <div class="row" style="align-items:baseline"><span class="big">${usd(mk.mc_usd)}</span><span class="note">market cap</span>
+      ${x ? `<span class="${x >= 1 ? 'good' : 'bad'}" style="font-weight:700;margin-left:auto">${x.toFixed(2)}x since the bot rated it (${usd(mc0)})</span>` : ''}</div>
+    <div class="grid" style="margin-top:10px">
+      ${kv('Status', mk.on_curve ? 'On the pump.fun curve' : mk.dex ? 'Trading on ' + esc(({ pumpswap: 'PumpSwap', raydium: 'Raydium', meteora: 'Meteora', orca: 'Orca' })[mk.dex] || mk.dex) : (mk.on_curve === false ? 'Migrated' : '?'))}
+      ${ch.m5 != null ? kv('5 min', pct(ch.m5)) : ''}${ch.h1 != null ? kv('1 hour', pct(ch.h1)) : ''}${ch.h24 != null ? kv('24 hours', pct(ch.h24)) : ''}
+      ${mk.volume_h24_usd != null ? kv('Volume 24 h', usd(mk.volume_h24_usd)) : ''}${mk.liquidity_usd != null ? kv('Liquidity', usd(mk.liquidity_usd)) : ''}
+      ${mk.txns_h1 != null ? kv('Trades last hour', fmt(mk.txns_h1)) : ''}${res.seen && res.seen.peak_mc_sol ? kv('Peak seen by the bot', mcUsd(res.seen.peak_mc_sol)) : ''}</div>
+    <p class="note">Updated ${when(res.now)} · source: ${mk.source === 'dexscreener' ? 'DexScreener' : 'our pump.fun live feed'} · refreshes every 20 s</p></div>`;
+}
+
 async function renderToken(mint) {
   $('#view').innerHTML = '<div class="empty">Loading…</div>';
-  let res; try { res = await api('/api/token/' + mint); } catch (e) { $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  const ev = res.latest, t = S.tiers[ev.tier] || S.tiers.very_bad, d = ev.data || {}, n = d.narrative || {}, x = d.x || {}, sf = d.safety || {}, m = sf.metrics || {},
-        v = m.volume_10m || {}, en = d.engagement || {}, o = ev.outcome, a = x.author || {};
+  let res; try { res = await api('/api/lookup/' + mint); } catch (e) { $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (res.sol_usd) S.sol = res.sol_usd;
+  const rated = res.evals.find(e => e.status === 'rated'), ev = rated || res.evals[0], mk = res.market || {}, seen = res.seen || {};
+  const sym = (ev || {}).symbol || seen.symbol || mk.symbol || '', name = (ev || {}).name || seen.name || mk.name || '';
+  if (!ev && !res.seen && !res.market) { $('#view').innerHTML = `<div class="empty">Nothing found for this address.<br><span class="note mono">${esc(mint)}</span>
+    <br><span class="note">The bot has not seen it and there is no market data for it.</span></div>`; return; }
+  const t = (ev && S.tiers[ev.tier]) || { color: '#64748b' }, d = (ev || {}).data || {}, n = d.narrative || {}, x = d.x || {}, sf = d.safety || {},
+        m = sf.metrics || {}, v = m.volume_10m || {}, en = d.engagement || {}, o = (rated || {}).outcome, a = x.author || {};
+  const pumpOk = !ev || sf.passed !== false;
   $('#view').innerHTML = `
     <div class="card" style="--c:${t.color};cursor:default">
-      <div class="row">${ev.tier ? tierPill(ev.tier) : ''}<span class="sym">$${esc(ev.symbol)}</span><span class="name">${esc(ev.name)}</span>
-        <span class="score">${ev.score != null ? Math.round(ev.score) : '–'}<small>/100</small></span></div>
-      <div class="summary">${esc(n.summary || '')}</div>
-      <div class="row">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}
+      <div class="row">${rated ? tierPill(rated.tier) : `<span class="pill" style="--c:#64748b">${ev ? esc(STATUS[ev.status] || nice(ev.status)) : 'Not checked by the bot'}</span>`}
+        <span class="sym">$${esc(sym)}</span><span class="name">${esc(name)}</span>
+        ${rated ? `<span class="score">${Math.round(rated.score)}<small>/100</small></span>` : ''}</div>
+      ${n.summary ? `<div class="summary">${esc(n.summary)}</div>` : ''}
+      ${rated ? `<div class="row">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}
         ${(n.people_mentioned || []).map(p => `<span class="tag">👤 ${esc(p)}</span>`).join('')}</div>
       <p class="note" style="margin:10px 0 0">${esc(n.reasoning || '')}</p>
-      ${(n.red_flags || []).length ? `<p class="bad" style="margin:8px 0 0">⚑ ${esc(n.red_flags.join(' · '))}</p>` : ''}
+      ${(n.red_flags || []).length ? `<p class="bad" style="margin:8px 0 0">⚑ ${esc(n.red_flags.join(' · '))}</p>` : ''}` : ''}
     </div>
-    <div class="panel"><h3>Score</h3><div class="grid">
-      ${bar('Story (Claude)', ev.story_score, 100, t.color)}${bar('Engagement (X)', en.score, 100, t.color)}
+    ${nowPanel(res)}
+    ${timeline(res)}
+    ${rated ? `<div class="panel"><h3>Score</h3><div class="grid">
+      ${bar('Story (Claude)', rated.story_score, 100, t.color)}${bar('Engagement (X)', en.score, 100, t.color)}
       ${bar('Originality', n.originality, 10, t.color)}${bar('Virality', n.virality, 10, t.color)}
       ${bar('Timeliness', n.timeliness, 10, t.color)}${bar('Clarity', n.clarity, 10, t.color)}</div>
-      ${(en.flags || []).length ? `<p class="warn" style="margin:10px 0 0">⚠ ${esc(en.flags.map(nice).join(' · '))}</p>` : ''}</div>
-    ${x.kind ? `<div class="panel"><h3>𝕏 ${x.kind === 'tweet' ? 'Post' : esc(x.kind)}</h3>
+      ${(en.flags || []).length ? `<p class="warn" style="margin:10px 0 0">⚠ ${esc(en.flags.map(nice).join(' · '))}</p>` : ''}</div>` : ''}
+    ${x.kind ? `<div class="panel"><h3>𝕏 ${x.kind === 'tweet' ? 'Post' : esc(x.kind)} <span class="note">· as it was when the bot read it</span></h3>
       ${a.handle ? `<p style="margin:0 0 8px"><b>${esc(a.name)}</b> <span class="note">@${esc(a.handle)} · ${fmt(a.followers)} followers${a.verified ? ' · verified' : ''}</span></p>` : ''}
       ${x.text ? `<div class="tweet">${esc(x.text)}</div>` : ''}
       ${x.kind === 'tweet' ? `<div class="grid" style="margin-top:10px">${kv('Views', fmt(x.views))}${kv('Likes', fmt(x.likes))}${kv('Reposts', fmt(x.reposts))}
-        ${kv('Replies', fmt(x.replies))}${kv('Quotes', fmt(x.quotes))}${kv('Posted', x.created_ts ? ago(x.created_ts) + ' ago' : '?')}</div>` : ''}
+        ${kv('Replies', fmt(x.replies))}${kv('Quotes', fmt(x.quotes))}${kv('Posted', x.created_ts ? when(x.created_ts) : '?')}</div>` : ''}
       ${d.mentions ? `<p class="note">Other posts mentioning it: ${d.mentions.posts} (${fmt(d.mentions.views)} views)</p>` : ''}</div>` : ''}
-    <div class="panel"><h3>Safety ${sf.passed ? '<span class="good">· passed</span>' : '<span class="bad">· failed</span>'}</h3>
+    ${ev ? `<div class="panel"><h3>Safety ${sf.passed ? '<span class="good">· passed</span>' : '<span class="bad">· failed</span>'}</h3>
       <ul class="checks">
         ${(sf.fails || []).map(f => `<li class="bad">✗ ${esc(f.detail)}</li>`).join('')}
         ${(sf.warnings || []).map(f => `<li class="warn">⚠ ${esc(f.detail)}</li>`).join('')}
         ${sf.passed ? `<li class="good">✓ No rug, scam-creator or fake-volume signal above the limits</li>` : ''}
       </ul>
       <div class="grid" style="margin-top:10px">
-        ${kv('Market cap', Math.round(m.mc_sol || 0) + ' SOL')}${kv('Age', Math.round((m.age_s || 0) / 60) + ' min')}${kv('Top 10 hold', (m.top10_pct ?? '?') + '%')}
+        ${kv('Market cap then', mcUsd(m.mc_sol, ev))}${kv('Age then', Math.round((m.age_s || 0) / 60) + ' min')}${kv('Top 10 hold', (m.top10_pct ?? '?') + '%')}
         ${kv('Creator holds', (m.dev_hold_pct ?? '?') + '%')}${kv('Bundled at launch', (m.bundle_pct ?? '?') + '%')}${kv('Buyers', m.unique_buyers ?? '?')}
         ${kv('Creator tokens 24h', m.creator_tokens_24h ?? '?')}${kv('3 wallets = volume', v.top3_volume_share != null ? Math.round(100 * v.top3_volume_share) + '%' : '?')}
         ${kv('Back-and-forth volume', v.roundtrip_volume_share != null ? Math.round(100 * v.roundtrip_volume_share) + '%' : '?')}
-        ${kv('Buyers per trade', v.buyers_per_trade ?? '?')}${kv('From peak', (m.from_peak_pct ?? '?') + '%')}${kv('Volume 10 min', (v.volume_sol ?? '?') + ' SOL')}
-      </div></div>
-    ${o ? `<div class="panel"><h3>After the rating ${o.final ? '(1 hour)' : `(${o.minutes} min so far)`}</h3><div class="grid">
-      ${kv('MC at rating', o.mc_at_rating_sol + ' SOL')}${kv('Peak', o.peak_x + 'x', o.peak_x >= 2 ? 'good' : '')}${kv('Now', o.now_x + 'x', o.now_x < 1 ? 'bad' : 'good')}
+        ${kv('Buyers per trade', v.buyers_per_trade ?? '?')}${kv('From peak', (m.from_peak_pct ?? '?') + '%')}${kv('Volume 10 min', mcUsd(v.volume_sol, ev))}
+      </div></div>` : ''}
+    ${o ? `<div class="panel"><h3>First hour after the rating ${o.final ? '' : `(${o.minutes} min so far)`}</h3><div class="grid">
+      ${kv('MC at rating', mcUsd(o.mc_at_rating_sol, rated))}${kv('Peak', `${o.peak_x}x · ${mcUsd(o.peak_mc_1h_sol, rated)}`, o.peak_x >= 2 ? 'good' : '')}
+      ${kv(o.final ? 'After 1 hour' : 'Latest', `${o.now_x}x · ${mcUsd(o.mc_now_sol, rated)}`, o.now_x < 1 ? 'bad' : 'good')}
       ${kv('Lowest', o.trough_x + 'x')}</div></div>` : ''}
     <div class="panel"><div class="links">
-      ${sf.passed ? pumpBtn(ev.mint) : ''}
-      <a class="btn ghost" href="https://dexscreener.com/solana/${ev.mint}" target="_blank" rel="noopener">DexScreener</a>
+      ${pumpOk ? pumpBtn(mint) : ''}
+      <a class="btn ghost" href="https://dexscreener.com/solana/${esc(mint)}" target="_blank" rel="noopener">DexScreener</a>
       ${x.url ? `<a class="btn ghost" href="${esc(x.url)}" target="_blank" rel="noopener">Open on X</a>` : ''}
       <button class="btn ghost" id="copy">Copy address</button></div>
-      ${sf.passed && S.cfg.pump_ref_code ? `<p class="note">New to pump? In the pump mobile app, enter code <b>${esc(S.cfg.pump_ref_code)}</b>
+      ${pumpOk && S.cfg.pump_ref_code ? `<p class="note">New to pump? In the pump mobile app, enter code <b>${esc(S.cfg.pump_ref_code)}</b>
         within 24 h and before your first purchase. Disclosure: this is my referral code and I may receive a reward if you use it.
         Not affiliated with pump.fun.</p>` : ''}
-      <p class="mono">${esc(ev.mint)}</p><p class="note">Rated ${ago(ev.evaluated_t)} ago · alerts are facts, not financial advice.</p></div>`;
-  $('#copy').onclick = () => navigator.clipboard.writeText(ev.mint).then(() => toast('Address copied'));
+      <p class="mono">${esc(mint)}</p><p class="note">${ev ? `Last checked ${when(ev.evaluated_t)} · ` : ''}alerts are facts, not financial advice.</p></div>`;
+  $('#copy').onclick = () => navigator.clipboard.writeText(mint).then(() => toast('Address copied'));
+  clearInterval(S.nowTimer);
+  S.nowTimer = setInterval(async () => {
+    if (location.hash !== '#/token/' + mint) return clearInterval(S.nowTimer);
+    try { const r = await api('/api/lookup/' + mint); const el = $('#now'); if (el) el.outerHTML = nowPanel(r); } catch (e) {}
+  }, 20000);
+}
+
+async function renderSearch(q) {
+  $('#view').innerHTML = '<div class="empty">Searching…</div>';
+  const res = await api('/api/search?q=' + encodeURIComponent(q));
+  $('#view').innerHTML = res.items.length ? `<p class="note">Tokens the bot checked matching “${esc(q)}”</p>` + res.items.map(e => e.status === 'rated' ? card(e) :
+      `<div class="card" style="--c:#64748b;cursor:pointer" onclick="location.hash='#/token/${e.mint}'"><div class="row"><span class="pill" style="--c:#64748b">${esc(STATUS[e.status] || nice(e.status))}</span>
+       <span class="sym">$${esc(e.symbol)}</span><span class="name">${esc(e.name)}</span></div><div class="meta"><span>${when(e.evaluated_t)}</span></div></div>`).join('')
+    : `<div class="empty">No checked token matches “${esc(q)}”.<br><span class="note">Paste the token address to see its live market even if the bot never checked it.</span></div>`;
 }
 
 async function renderStats() {
@@ -290,11 +382,12 @@ async function subscribe(onlyIfOn) {
 }
 
 function setLive(ok) { $('#dot').classList.toggle('on', ok === true); $('#liveTxt').textContent = ok === true ? 'live' : ok === 'locked' ? 'locked · enter access key' : 'offline'; }
-function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : 'feed'; }
+function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h.startsWith('#/search/') ? 'search' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : 'feed'; }
 async function render() {
   const r = route(); document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.r === r));
   try {
     if (r === 'token') await renderToken(location.hash.slice(8));
+    else if (r === 'search') await renderSearch(decodeURIComponent(location.hash.slice(9)));
     else if (r === 'stats') await renderStats();
     else if (r === 'settings') renderSettings();
     else { renderFeed(); await loadFeed(); }
@@ -305,6 +398,10 @@ async function render() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
   S.cfg = await (await fetch('/api/config')).json();
   S.cfg.tiers.forEach(t => S.tiers[t.key] = t); S.order = S.cfg.tiers.map(t => t.key);
+  $('#searchBtn').onclick = () => { const f = $('#search'); f.classList.toggle('open'); if (f.classList.contains('open')) $('#q').focus(); };
+  $('#search').onsubmit = e => { e.preventDefault(); const v = $('#q').value.trim(); if (!v) return;
+    const m = v.match(MINT); location.hash = m ? '#/token/' + m[0] : '#/search/' + encodeURIComponent(v.replace(/^\$/, ''));
+    $('#q').value = ''; $('#search').classList.remove('open'); };
   window.addEventListener('hashchange', render); await render();
   if (route() !== 'feed') loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false));
   setInterval(() => loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false)), 10000);

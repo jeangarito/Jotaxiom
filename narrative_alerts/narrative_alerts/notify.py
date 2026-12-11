@@ -18,7 +18,7 @@ def alert_text(ev: dict, pump_url: str | None = None, ref_code: str = '') -> str
     if x.get('kind') == 'tweet':
         lines.append(f"𝕏 @{e((x.get('author') or {}).get('handle') or '')}: {fmt(x.get('views'))} views · {fmt(x.get('likes'))} likes · "
                      f"{fmt(x.get('reposts'))} reposts · {fmt(x.get('replies'))} replies")
-    lines.append(f"MC {m.get('mc_sol', 0):.0f} SOL · top10 {m.get('top10_pct')}% · {m.get('unique_buyers')} buyers · age {int((m.get('age_s') or 0) // 60)} min")
+    lines.append(f"MC {mc_text(m.get('mc_sol'), ev.get('sol_usd') or d.get('sol_usd'))} · top10 {m.get('top10_pct')}% · {m.get('unique_buyers')} buyers · age {int((m.get('age_s') or 0) // 60)} min")
     w = [x_['code'].replace('_', ' ') for x_ in (d.get('safety') or {}).get('warnings', [])]
     if w:
         lines.append('⚠️ ' + e(', '.join(w)))
@@ -31,6 +31,13 @@ def alert_text(ev: dict, pump_url: str | None = None, ref_code: str = '') -> str
     if ref_code:
         lines.append(f'<i>New to pump? Enter code {e(ref_code)} in the pump app before your first buy (my referral: I may get a reward).</i>')
     return '\n'.join(l for l in lines if l)
+
+
+def mc_text(mc_sol, sol_usd):
+    """Market cap in dollars ("$10.2k MC" style); in SOL only if the SOL price is unknown."""
+    if mc_sol is None:
+        return '?'
+    return f'${fmt(mc_sol * sol_usd)}' if sol_usd else f'{mc_sol:.0f} SOL'
 
 
 def fmt(n):
@@ -91,8 +98,9 @@ class Notifier:
         return sent
 
     async def alert(self, ev: dict):
-        t = INFO[ev['tier']]; n = (ev['data'].get('narrative') or {})
-        payload = {'title': f"{t['emoji']} {t['label']} · ${ev.get('symbol') or ''} ({ev['score']:.0f})",
+        t = INFO[ev['tier']]; n = (ev['data'].get('narrative') or {}); m = (ev['data'].get('safety') or {}).get('metrics') or {}
+        mc = mc_text(m.get('mc_sol'), ev.get('sol_usd') or ev['data'].get('sol_usd')) if m.get('mc_sol') else ''
+        payload = {'title': f"{t['emoji']} {t['label']} · ${ev.get('symbol') or ''} ({ev['score']:.0f})" + (f' · {mc} MC' if mc else ''),
                    'body': (n.get('summary') or ev.get('name') or '')[:180], 'tier': ev['tier'], 'color': t['color'],
                    'url': f"/#/token/{ev['mint']}", 'tag': ev['mint'], 'pump_url': self.cfg.pump_url(ev['mint'])}
         pushed = await self.push(payload, ev['tier'])

@@ -27,8 +27,9 @@ def combine(story: float, eng: float | None, narrative: dict, cfg) -> float:
 
 
 class Engine:
-    def __init__(self, cfg, store, db, client, xsource, judge, notifier):
+    def __init__(self, cfg, store, db, client, xsource, judge, notifier, market=None):
         self.cfg, self.store, self.db, self.c, self.x, self.judge, self.notify = cfg, store, db, client, xsource, judge, notifier
+        self.market = market        # SOL/USD, kept with each check so market caps can be shown in dollars
         self.meta_cache: dict[str, dict | None] = {}
         self.names = collections.deque(); self._seen_names = set()   # (t, name, symbol) of launches, last 24 h
         self.claude_calls = collections.deque()
@@ -108,6 +109,11 @@ class Engine:
         except Exception:
             hist = None
         base = {'mint': mint, 'symbol': meta0.get('symbol'), 'name': meta0.get('name'), 'created_t': created_t, 'evaluated_t': now}
+        if self.market:
+            try:
+                base['sol_usd'] = await self.market.sol_usd()
+            except Exception:
+                pass
 
         safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist)
         if not safe['passed']:      # cheap, no network: don't spend X / Claude calls on it

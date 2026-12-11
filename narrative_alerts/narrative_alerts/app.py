@@ -1,7 +1,7 @@
 """Web app + API + the background jobs (pump.fun listener, scan loop, Telegram commands), in one process.
 Run:  python -m narrative_alerts.app            (reads the environment, see .env.example)
       python -m narrative_alerts.app --demo     (no network: sample data, to look at the app)"""
-import argparse, asyncio, hmac, json, logging, os, statistics, time
+import argparse, asyncio, hmac, json, logging, os, re, statistics, time
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -11,6 +11,42 @@ from .tiers import INFO, ORDER, TIERS
 
 STATIC = os.path.join(os.path.dirname(__file__), 'static')
 log = logging.getLogger('app')
+MINT_RE = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
+
+
+def seen_by_feed(store, mint, cfg, now, sol_usd=None):
+    """What the live pump.fun feed knows about a mint right now (it keeps the last 3 hours), plus, in plain words, why the
+    bot has not checked it if that is the case. None if the feed does not hold it."""
+    if store is None:
+        return None
+    from launch_risk.features import SUPPLY
+    with store.lock:
+        tc = store.created.get(mint); L = list(store.trades.get(mint) or []); meta = dict(store.meta.get(mint) or {})
+        mig = store.migrated.get(mint)
+    if tc is None and not L:
+        return None
+    buyers = len({x['wallet'] for x in L if x['side'] == 'buy'})
+    mc = L[-1]['price'] * SUPPLY if L else None
+    peak = max(x['price'] for x in L) * SUPPLY if L else None
+    age = now - tc if tc else None
+    why = []
+    if age is not None and age < cfg.min_age_s:
+        why.append(f'Too new: checks start {int(cfg.min_age_s)} s after launch.')
+    else:
+        if len(L) < cfg.min_trades:
+            why.append(f'Only {len(L)} trades (needs {cfg.min_trades}).')
+        if buyers < cfg.min_unique_buyers:
+            why.append(f'Only {buyers} different buyers (needs {cfg.min_unique_buyers}).')
+        if mc is not None and mc < cfg.min_mc_sol:
+            why.append('Market cap under ' + (f'${cfg.min_mc_sol * sol_usd / 1000:.1f}k' if sol_usd else f'{cfg.min_mc_sol:.0f} SOL') + '.')
+        if age is not None and age > cfg.max_age_s:
+            why.append(f'Past the first {int(cfg.max_age_s // 60)} minutes, the window the bot checks.')
+        if L and not all(x.get('sol_curve', True) for x in L[:5]):
+            why.append('Not a standard pump.fun SOL curve.')
+    return {'launched_t': tc, 'name': meta.get('name'), 'symbol': meta.get('symbol'), 'creator': meta.get('creator'),
+            'trades': len(L), 'buyers': buyers, 'first_trade_t': L[0]['t'] if L else None, 'last_trade_t': L[-1]['t'] if L else None,
+            'mc_sol': round(mc, 2) if mc else None, 'peak_mc_sol': round(peak, 2) if peak else None, 'migrated_t': mig,
+            'why_not_checked': why}
 
 
 def tier_stats(db, hours=24):
@@ -30,7 +66,7 @@ def tier_stats(db, hours=24):
             'note': 'Peak and end market cap during the hour after each rating, from our pump.fun recorder. Measured facts, not advice.'}
 
 
-def create_app(cfg: Config, db: DB, notifier=None) -> FastAPI:
+def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None) -> FastAPI:
     app = FastAPI(title='Narrative Alerts', docs_url=None, redoc_url=None)
 
     def auth(req: Request):
@@ -62,7 +98,29 @@ def create_app(cfg: Config, db: DB, notifier=None) -> FastAPI:
     async def feed(req: Request, tier: str = '', include_unsafe: int = 0, limit: int = 100, since: float = 0):
         auth(req)
         tiers = [t for t in tier.split(',') if t in INFO] or None
-        return {'items': db.feed(tiers, bool(include_unsafe), max(1, min(limit, 300)), since or None), 'now': time.time()}
+        return {'items': db.feed(tiers, bool(include_unsafe), max(1, min(limit, 300)), since or None), 'now': time.time(),
+                'sol_usd': await market.sol_usd() if market else None}
+
+    @app.get('/api/lookup/{mint}')
+    async def lookup(mint: str, req: Request):
+        """Everything about one token: every check the bot made (when and what it found), what the live feed sees now and
+        its market right now in dollars."""
+        auth(req)
+        mint = mint.strip()
+        if not MINT_RE.match(mint):
+            raise HTTPException(400, 'that does not look like a Solana token address')
+        now = time.time()
+        sol, mk = (await asyncio.gather(market.sol_usd(), market.token(mint))) if market else (None, None)
+        seen = seen_by_feed(store, mint, cfg, now, sol)
+        if not mk and seen and seen['mc_sol'] and sol:
+            mk = {'source': 'live feed', 'mc_usd': seen['mc_sol'] * sol, 'on_curve': not seen['migrated_t'], 't': seen['last_trade_t']}
+        return {'mint': mint, 'now': now, 'sol_usd': sol, 'evals': db.token(mint), 'seen': seen, 'market': mk}
+
+    @app.get('/api/search')
+    async def search(req: Request, q: str = ''):
+        auth(req)
+        q = q.strip().lstrip('$')
+        return {'items': db.search(q) if len(q) >= 2 else []}
 
     @app.get('/api/token/{mint}')
     async def token(mint: str, req: Request):
@@ -112,14 +170,17 @@ async def run(cfg: Config):
     from .engine import Engine
     from .narrative import NarrativeJudge
     from .notify import Notifier, telegram_commands
+    from .market import Market
     from .xsource import XSource
 
     db = DB(cfg.db_path)
     client = httpx.AsyncClient(headers={'User-Agent': 'narrative-alerts/1.0'}, limits=httpx.Limits(max_connections=40))
     notifier = Notifier(cfg, db, client)
     store = LiveStore(creators_path=os.path.splitext(cfg.db_path)[0] + '_creators.sqlite')
-    engine = Engine(cfg, store, db, client, XSource(client, cfg.fxtwitter_base, cfg.x_bearer_token), NarrativeJudge(cfg.anthropic_model, cfg.anthropic_effort), notifier)
-    app = create_app(cfg, db, notifier)
+    market = Market(client)
+    engine = Engine(cfg, store, db, client, XSource(client, cfg.fxtwitter_base, cfg.x_bearer_token), NarrativeJudge(cfg.anthropic_model, cfg.anthropic_effort),
+                    notifier, market)
+    app = create_app(cfg, db, notifier, store, market)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level='warning'))
     log.info('web app on http://%s:%s | pump.fun via %s | model %s | alerts from tier %s', cfg.host, cfg.port, cfg.ws_url.split('?')[0],
              cfg.anthropic_model, cfg.alert_min_tier)

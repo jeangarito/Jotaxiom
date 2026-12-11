@@ -73,6 +73,21 @@ Warnings (shown, not blocking): 15%+ sniped in block 0 (such tokens survived 4-5
 creator already sold, 70%+ of the first 10 buyers already sold, repeated identical trade sizes. On X: views without interaction,
 more reposts than likes, replies above likes, author account under 30 days.
 
+## Look up any token (🔍)
+
+Tap the magnifier and paste a token address, a pump.fun link or a ticker. The token page shows:
+
+- **Right now**: market cap in dollars, 5 min / 1 h / 24 h change, volume, liquidity, curve or PumpSwap (DexScreener, our own
+  live feed as fallback; refreshes every 20 s), and how many times it has moved since the bot rated it.
+- **What the bot did**: launch time, every check with its exact time, how long after launch, the result and the market cap
+  then. If the bot saw it but did not check it, it says why (too few trades or buyers, market cap too low, too old…).
+- The full reading (story, X post, safety) when it was rated.
+
+Market caps are shown in dollars everywhere ("$10.2k MC"); each check keeps the SOL price of that moment
+(Coinbase, CoinGecko or Binance). API: `GET /api/lookup/{mint}`, `GET /api/search?q=ticker`.
+
+![Token lookup](docs/token-lookup.png)
+
 ## Run it
 
 ```bash

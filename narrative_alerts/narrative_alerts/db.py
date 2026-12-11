@@ -29,7 +29,8 @@ class DB:
                 engagement_score, safety_passed, alerted, data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (row['mint'], row.get('symbol'), row.get('name'), row.get('created_t'), row['evaluated_t'], row['status'], row.get('tier'),
                  row.get('score'), row.get('story_score'), row.get('engagement_score'), int(bool(row.get('safety_passed'))),
-                 int(bool(row.get('alerted'))), json.dumps(row.get('data') or {}, ensure_ascii=False)))
+                 int(bool(row.get('alerted'))), json.dumps({**(row.get('data') or {}), **({'sol_usd': row['sol_usd']} if row.get('sol_usd') else {})},
+                                                           ensure_ascii=False)))
             return cur.lastrowid
 
     def set_alerted(self, eval_id):
@@ -66,6 +67,12 @@ class DB:
 
     def token(self, mint):
         return [self._row(r) for r in self._q('SELECT * FROM evals WHERE mint = ? ORDER BY evaluated_t DESC', (mint,))]
+
+    def search(self, q, limit=20):
+        """Latest check of tokens whose ticker or name contains q."""
+        like = '%' + q.replace('%', '').replace('_', '') + '%'
+        return [self._row(r) for r in self._q('''SELECT * FROM evals WHERE (symbol LIKE ? OR name LIKE ?)
+            AND id IN (SELECT MAX(id) FROM evals GROUP BY mint) ORDER BY evaluated_t DESC LIMIT ?''', (like, like, limit))]
 
     def open_outcomes(self, since):
         return [self._row(r) for r in self._q("SELECT * FROM evals WHERE status = 'rated' AND evaluated_t > ? AND (outcome IS NULL OR outcome NOT LIKE '%\"final\": true%')", (since,))]

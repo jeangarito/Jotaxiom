@@ -27,7 +27,7 @@ def organic_trades(t0, n=120, start_price=3e-8, creator='DEV'):
 
 class FakeStore:
     def __init__(self, created=None, trades=None, meta=None):
-        self.lock = threading.Lock(); self.created = created or {}; self.trades = trades or {}; self.meta = meta or {}
+        self.lock = threading.Lock(); self.created = created or {}; self.trades = trades or {}; self.meta = meta or {}; self.migrated = {}
 
         class _C:
             def history(self, *a, **k): return {'creator_sold_90pct_in_20m': 0}
