@@ -6,7 +6,7 @@ from .tiers import INFO, ORDER, at_least
 log = logging.getLogger('notify')
 
 
-def alert_text(ev: dict, pump_url: str | None = None) -> str:
+def alert_text(ev: dict, pump_url: str | None = None, ref_code: str = '') -> str:
     """Telegram message (HTML)."""
     t = INFO[ev['tier']]; d = ev['data']; n = d.get('narrative') or {}; x = d.get('x') or {}; m = (d.get('safety') or {}).get('metrics') or {}
     e = html.escape
@@ -23,11 +23,13 @@ def alert_text(ev: dict, pump_url: str | None = None) -> str:
     if w:
         lines.append('⚠️ ' + e(', '.join(w)))
     lines.append(f"✅ Safety checks passed\n<code>{ev['mint']}</code>")
-    links = [f'💊 <a href="{e(pump_url or "https://pump.fun/coin/" + ev["mint"])}"><b>See on pump</b></a>',
+    links = [f'<a href="{e(pump_url or "https://pump.fun/coin/" + ev["mint"])}"><b>See on pump</b></a>',
              f'<a href="https://dexscreener.com/solana/{ev["mint"]}">DexScreener</a>']
     if x.get('url'):
         links.append(f'<a href="{e(x["url"])}">X post</a>')
     lines.append(' · '.join(links))
+    if ref_code:
+        lines.append(f'<i>New to pump? Enter code {e(ref_code)} in the pump app before your first buy (my referral: I may get a reward).</i>')
     return '\n'.join(l for l in lines if l)
 
 
@@ -94,7 +96,7 @@ class Notifier:
                    'body': (n.get('summary') or ev.get('name') or '')[:180], 'tier': ev['tier'], 'color': t['color'],
                    'url': f"/#/token/{ev['mint']}", 'tag': ev['mint'], 'pump_url': self.cfg.pump_url(ev['mint'])}
         pushed = await self.push(payload, ev['tier'])
-        text = alert_text(ev, self.cfg.pump_url(ev['mint'])); tg = 0
+        text = alert_text(ev, self.cfg.pump_url(ev['mint']), self.cfg.pump_ref_code); tg = 0
         for chat_id, min_tier in self.db.chats():
             if at_least(ev['tier'], min_tier or self.cfg.alert_min_tier) and await self.telegram(chat_id, text):
                 tg += 1

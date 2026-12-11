@@ -8,7 +8,7 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(d.title || 'Narrative Alerts', {
     body: d.body || '', tag: d.tag, renotify: true, icon: '/icon-192.png', badge: '/icon-192.png',
     data: { url: d.url || '/', pump: d.pump_url },
-    actions: d.pump_url ? [{ action: 'pump', title: '💊 See on pump' }, { action: 'open', title: 'Details' }] : [], requireInteraction: veryHigh, vibrate: veryHigh ? [200, 100, 200, 100, 400] : [150, 80, 150],
+    actions: d.pump_url ? [{ action: 'pump', title: 'See on pump' }, { action: 'open', title: 'Details' }] : [], requireInteraction: veryHigh, vibrate: veryHigh ? [200, 100, 200, 100, 400] : [150, 80, 150],
   }));
 });
 self.addEventListener('notificationclick', e => {

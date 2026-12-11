@@ -102,10 +102,19 @@ It imports the recorder from `../launch_data` (same repo), so keep the folder in
    iPhone: iOS 16.4+, Share → Add to Home Screen first.
 
 ### "See on pump" button (referral)
-Every safe token shows a **See on pump** button with the pump logo (feed card, token page, Telegram alert, and as an action on the phone
-notification). It opens `PUMP_LINK` (default `https://pump.fun/u/jotax5`); the link itself is never printed. The token page also says
-"New to pump? Sign up with code jotax5" (`PUMP_REF_CODE`, empty to hide). If you get a referral link that opens a specific coin, put `{mint}`
-in `PUMP_LINK`, e.g. `https://pump.fun/coin/{mint}?ref=jotax5`, and each button will open that coin. Unsafe tokens get no button.
+Every safe token shows a **See on pump** button (feed card, token page, Telegram alert, and as an action on the phone notification).
+It opens `PUMP_LINK` (default `https://pump.fun/u/jotax5`); the link itself is never printed. Put `{mint}` in `PUMP_LINK`
+(e.g. `https://pump.fun/coin/{mint}`) to open the coin itself. Unsafe tokens get no button.
+
+What pump.fun's [Referral Program Terms](https://pump.fun/docs/referral-rewards) say, and how the app follows them:
+- A referral counts only if the new user **enters the code in the pump mobile app** within 24 h of first using it and **before the
+  first purchase**. Opening a link does not attribute anything. So the token page and Telegram alerts tell people to enter `PUMP_REF_CODE`.
+- The referrer must **disclose** that they may receive a reward (section 10.3): the app and the alerts say so next to the code.
+- The code may be shared through personal communications, your own social accounts or channels pump.fun permits, not posted on
+  websites where that is not permitted, no spam, no paid ads with the code (10.1, 10.2). Keeping the app private (`ADMIN_TOKEN`, shared
+  with people you invite) stays closest to that.
+- No use of the pump.fun logo without permission ([Trademark Guidelines](https://pump.fun/docs/trademark-guidelines)): the button uses
+  a neutral icon and the text "See on pump", plus "Not affiliated with pump.fun". Nothing in the app says a token will go up.
 
 ### Telegram
 Put the bot token from @BotFather in `TELEGRAM_BOT_TOKEN`, start the service, then in Telegram send the bot `/start <ADMIN_TOKEN>`.

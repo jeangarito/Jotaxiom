@@ -52,7 +52,7 @@ def parse_fx_user(data: dict) -> dict | None:
     if not isinstance(u, dict):
         return None
     a = _author(u)
-    return {'kind': 'profile', 'author': a, 'text': a['bio'], 'tweets': u.get('tweets'), 'likes_given': u.get('likes'),
+    return {'kind': 'profile', 'author': a, 'text': a['bio'], 'tweets': u.get('tweets') or u.get('statuses'), 'likes_given': u.get('likes'),
             'images': [u['avatar_url']] if u.get('avatar_url') else [], 'source': 'fxtwitter'}
 
 
@@ -82,7 +82,8 @@ class XSource:
         if link['kind'] == 'tweet':
             return parse_fx_tweet(await self._get(f"{self.fx}/{link['user']}/status/{link['tweet_id']}"))
         if link['kind'] == 'profile':
-            return parse_fx_user(await self._get(f"{self.fx}/{link['user']}"))
+            return parse_fx_user(await self._get(f"{self.fx}/2/profile/{link['user']}")
+                                 or await self._get(f"{self.fx}/{link['user']}"))
         return {'kind': 'community', 'url': link.get('url'), 'text': '', 'images': [], 'source': 'none',
                 'note': 'X communities cannot be read without logging in'}
 

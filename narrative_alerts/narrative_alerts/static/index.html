@@ -122,9 +122,9 @@ async function api(path, opts = {}) {
 function toast(html, color) { const t = $('#toast'); t.innerHTML = html; t.style.setProperty('--c', color || 'var(--high)'); t.style.display = 'block';
   clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 6000); }
 
-const PUMP_LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true"><g transform="rotate(-45 16 16)">
-  <rect x="3" y="10" width="26" height="12" rx="6" fill="#fff" stroke="#052e16" stroke-width="2"/>
-  <path d="M16 10h7a6 6 0 0 1 0 12h-7z" fill="#22c55e" stroke="#052e16" stroke-width="2"/></g></svg>`;
+// Neutral icon on purpose: pump.fun's trademark guidelines require permission to use their logo.
+const PUMP_LOGO = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#052e16" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>`;
 function pumpUrl(mint) { const l = (S.cfg && S.cfg.pump_link) || 'https://pump.fun/coin/{mint}'; return l.replace('{mint}', mint); }
 function pumpBtn(mint, small) { return `<a class="pumpbtn${small ? ' small' : ''}" href="${esc(pumpUrl(mint))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${PUMP_LOGO}See on pump</a>`; }
 
@@ -220,7 +220,9 @@ async function renderToken(mint) {
       <a class="btn ghost" href="https://dexscreener.com/solana/${ev.mint}" target="_blank" rel="noopener">DexScreener</a>
       ${x.url ? `<a class="btn ghost" href="${esc(x.url)}" target="_blank" rel="noopener">Open on X</a>` : ''}
       <button class="btn ghost" id="copy">Copy address</button></div>
-      ${sf.passed && S.cfg.pump_ref_code ? `<p class="note">New to pump? Sign up with code <b>${esc(S.cfg.pump_ref_code)}</b>.</p>` : ''}
+      ${sf.passed && S.cfg.pump_ref_code ? `<p class="note">New to pump? In the pump mobile app, enter code <b>${esc(S.cfg.pump_ref_code)}</b>
+        within 24 h and before your first purchase. Disclosure: this is my referral code and I may receive a reward if you use it.
+        Not affiliated with pump.fun.</p>` : ''}
       <p class="mono">${esc(ev.mint)}</p><p class="note">Rated ${ago(ev.evaluated_t)} ago · alerts are facts, not financial advice.</p></div>`;
   $('#copy').onclick = () => navigator.clipboard.writeText(ev.mint).then(() => toast('Address copied'));
 }
