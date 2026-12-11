@@ -39,6 +39,14 @@ class DB:
     def set_outcome(self, eval_id, outcome):
         self._q('UPDATE evals SET outcome = ? WHERE id = ?', (json.dumps(outcome), eval_id))
 
+    def last_rated_score(self, mint):
+        r = self._q("SELECT score FROM evals WHERE mint = ? AND status = 'rated' ORDER BY id DESC LIMIT 1", (mint,))
+        return r[0][0] if r else None
+
+    def claude_usd(self, since):
+        r = self._q("SELECT COUNT(*), COALESCE(SUM(json_extract(data, '$.claude.usd')), 0) FROM evals WHERE evaluated_t > ? AND json_extract(data, '$.claude.usd') IS NOT NULL", (since,))[0]
+        return {'calls': r[0], 'usd': round(r[1], 4)}
+
     def history(self, mint):
         """(count, last evaluated_t, best tier alerted) for a mint."""
         r = self._q('SELECT COUNT(*), MAX(evaluated_t) FROM evals WHERE mint = ?', (mint,))[0]
@@ -78,7 +86,7 @@ class DB:
         return [self._row(r) for r in self._q("SELECT * FROM evals WHERE status = 'rated' AND evaluated_t > ? AND (outcome IS NULL OR outcome NOT LIKE '%\"final\": true%')", (since,))]
 
     def recent_with_x(self, since):
-        return [self._row(r) for r in self._q("SELECT * FROM evals WHERE evaluated_t > ? AND status IN ('rated', 'judge_failed')", (since,))]
+        return [self._row(r) for r in self._q("SELECT * FROM evals WHERE evaluated_t > ? AND status IN ('rated', 'judge_failed', 'copy_skipped')", (since,))]
 
     def stats(self, since):
         rows = self._q("SELECT tier, safety_passed, alerted, outcome FROM evals WHERE status = 'rated' AND evaluated_t > ?", (since,))

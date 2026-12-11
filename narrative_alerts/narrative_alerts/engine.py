@@ -68,10 +68,26 @@ class Engine:
         return {'same_name': max(0, sum(1 for _, a, _b in self.names if a and a == n) - 1),
                 'same_symbol': max(0, sum(1 for _, _a, b in self.names if b and b == s) - 1)}
 
+    def is_late_copy(self, mint, name, created_t, key, x):
+        """True if an earlier token already used the same X post (or the post it links to), or 2+ earlier launches had
+        the same name. The first one is never skipped, so the original still gets read, re-reads included."""
+        keys = [key] + (['src:' + str(x['source_post'].get('id'))] if x and x.get('source_post') and x['source_post'].get('id') else [])
+        for k in keys:
+            seen = self.x_posts.get(k) or {}
+            mine = seen.get(mint)
+            if mine is not None and any(t < mine for m, t in seen.items() if m != mint):
+                return True
+        n = (name or '').strip().lower()
+        return bool(n) and sum(1 for t, a, _b in self.names if a == n and t < created_t) >= 2
+
     def _claude_budget_ok(self, now):
         while self.claude_calls and self.claude_calls[0] < now - 3600:
             self.claude_calls.popleft()
-        return len(self.claude_calls) < self.cfg.max_claude_calls_per_hour
+        if len(self.claude_calls) >= self.cfg.max_claude_calls_per_hour:
+            return False
+        if self.cfg.max_claude_usd_per_day > 0 and self.db.claude_usd(now - 86400)['usd'] >= self.cfg.max_claude_usd_per_day:
+            return False
+        return True
 
     def candidates(self, now):
         cfg, out = self.cfg, []
@@ -92,6 +108,9 @@ class Engine:
         for _mc, m in out:
             n, last_t, _alerted = self.db.history(m)
             if n >= cfg.max_evals_per_token or (last_t and now - last_t < cfg.reeval_after_s):
+                continue
+            last = self.db.last_rated_score(m) if n else None
+            if last is not None and last < cfg.reeval_min_score:      # too far from any alert: don't pay to read it again
                 continue
             ready.append(m)
         return ready[:8]
@@ -156,11 +175,19 @@ class Engine:
             if src_id:
                 s2 = self.x_posts.setdefault('src:' + src_id, {}); s2.setdefault(mint, now)
                 same_x = max(same_x, sum(1 for m in s2 if m != mint))
-        ctx = build_context(base, meta, x, {**self.copies(base['name'], base['symbol']), 'same_x': same_x})
+        copies = self.copies(base['name'], base['symbol'])
+        if cfg.skip_copies and self.is_late_copy(mint, base['name'], created_t or now, key, x):
+            # another token already used this X post, or 3+ tokens share the name: a copy, capped below any alert anyway
+            self.db.add_eval({**base, 'status': 'copy_skipped', 'safety_passed': True,
+                              'data': {'safety': safe, 'meta': meta, 'x': x, 'same_x_post': same_x, 'copies': copies}})
+            return None
+        ctx = build_context(base, meta, x, {**copies, 'same_x': same_x})
         self.claude_calls.append(now)
         read = await self.judge.judge(ctx, imgs[:2])
+        cost = getattr(self.judge, 'last_cost', None)
         if read is None:
-            self.db.add_eval({**base, 'status': 'judge_failed', 'safety_passed': True, 'data': {'safety': safe, 'meta': meta, 'x': x}})
+            self.db.add_eval({**base, 'status': 'judge_failed', 'safety_passed': True,
+                              'data': {'safety': safe, 'meta': meta, 'x': x, **({'claude': cost} if cost else {})}})
             return None
         nar = read.model_dump()
         score = combine(nar['story_score'], eng['score'], nar, cfg)
@@ -168,7 +195,7 @@ class Engine:
         row = {**base, 'status': 'rated', 'tier': tier, 'score': score, 'story_score': nar['story_score'], 'engagement_score': eng['score'],
                'safety_passed': True, 'data': {'narrative': nar, 'engagement': eng, 'x': x, 'mentions': mentions, 'meta': meta,
                                                'safety': safe, 'copies': ctx['same_name_tokens_last_24h'],
-                                               'same_x_post': same_x}}
+                                               'same_x_post': same_x, **({'claude': cost} if cost else {})}}
         row['id'] = self.db.add_eval(row)
         _n, _t, alerted_tiers = self.db.history(mint)
         upgrade = all(ORDER.index(tier) < ORDER.index(a) for a in alerted_tiers)   # first alert, or a better tier than before

@@ -138,9 +138,11 @@ Only one program can read a bot's commands: if the old bot still runs somewhere 
 `another program is polling this Telegram bot (409)`. Stop the old one, or set `TELEGRAM_COMMANDS=false` and `TELEGRAM_CHAT_ID` (alerts still go out).
 
 ## Costs
-- Claude: only tokens that pass the activity gate, the safety gate and have an X link are sent, and each at most twice. ~2-3k input tokens with
-  images per call. With `claude-opus-5-5` that is roughly $0.01-0.02 per rated token; `MAX_CLAUDE_CALLS_PER_HOUR` (default 120) caps it.
-  `claude-sonnet-5-5` is about half, `claude-haiku-5-5` about 40x cheaper (less nuanced reads).
+- Claude: only tokens that pass the activity gate, the safety gate and have an X link are sent. Copies (an earlier token used the
+  same X post, or 2+ earlier launches had the same name) are skipped, and a token is read a second time only if its first score was
+  35+. Measured on the server with `claude-opus-5-5`: about $0.02 per read, ~$10 a day at ~20 reads an hour.
+  `claude-sonnet-5-5` costs half, `claude-haiku-5-5` about 1/40 (set `ANTHROPIC_MODEL`). Every read stores its tokens and cost;
+  the Results tab shows the last 24 h. `MAX_CLAUDE_USD_PER_DAY` stops reading for the day once reached, `MAX_CLAUDE_CALLS_PER_HOUR` per hour.
 - X: FxTwitter is free and needs no key, but it is an unofficial service and can be slow or down; then the engagement part is missing
   and the score falls back to the story alone (×0.85). `X_BEARER_TOKEN` (paid X API) adds counting other posts that mention the token.
 

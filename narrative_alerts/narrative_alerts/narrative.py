@@ -112,12 +112,29 @@ def build_context(token: dict, meta: dict | None, x: dict | None, copies: dict) 
     return ctx
 
 
+# USD per million tokens (input, output, cache read). Thinking tokens are billed as output.
+PRICES = {'claude-opus-5-5': (4.0, 20.0, 0.20), 'claude-sonnet-5-5': (2.0, 10.0, 0.10), 'claude-haiku-5-5': (0.10, 0.50, 0.01),
+          'claude-opus-5': (5.0, 25.0, 0.50), 'claude-sonnet-5': (2.0, 10.0, 0.20), 'claude-opus-4-8': (5.0, 25.0, 0.50)}
+
+
+def call_cost(model: str, usage) -> dict | None:
+    if usage is None:
+        return None
+    inp, out = getattr(usage, 'input_tokens', 0) or 0, getattr(usage, 'output_tokens', 0) or 0
+    cr, cw = getattr(usage, 'cache_read_input_tokens', 0) or 0, getattr(usage, 'cache_creation_input_tokens', 0) or 0
+    pi, po, pc = PRICES.get(model) or next((v for k, v in PRICES.items() if str(model).startswith(k)), (4.0, 20.0, 0.20))
+    usd = (inp * pi + cw * pi * 1.25 + cr * pc + out * po) / 1e6
+    return {'model': model, 'input_tokens': inp, 'output_tokens': out, 'cache_read_tokens': cr, 'usd': round(usd, 5)}
+
+
 class NarrativeJudge:
     def __init__(self, model: str, effort: str = 'low', client: anthropic.AsyncAnthropic | None = None):
         self.model, self.effort = model, effort
         self.client = client or anthropic.AsyncAnthropic()
+        self.last_cost = None      # what the last call cost (tokens and USD), also for failed parses
 
     async def judge(self, ctx: dict, images: list[dict]) -> NarrativeRead | None:
+        self.last_cost = None
         content = [*images[:2], {'type': 'text', 'text': _token_block(ctx)}]
         kw = dict(model=self.model, max_tokens=4000, system=SYSTEM, messages=[{'role': 'user', 'content': content}],
                   output_config={'effort': self.effort}, output_format=NarrativeRead)
@@ -138,6 +155,10 @@ class NarrativeJudge:
             log.error('Claude API error %s', e.status_code); return None
         except anthropic.APIConnectionError:
             log.error('Claude connection error'); return None
+        try:
+            self.last_cost = call_cost(getattr(resp, 'model', None) or self.model, getattr(resp, 'usage', None))
+        except Exception:
+            self.last_cost = None
         if resp.stop_reason == 'refusal' or resp.parsed_output is None:
             return None
         r = resp.parsed_output

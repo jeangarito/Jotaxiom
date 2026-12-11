@@ -62,7 +62,7 @@ def tier_stats(db, hours=24):
                     'reached_2x_pct': round(100 * sum(1 for o in fin if o['peak_x'] >= 2) / len(fin), 1) if fin else None,
                     'median_peak_x': round(statistics.median(o['peak_x'] for o in fin), 2) if fin else None,
                     'halved_pct': round(100 * sum(1 for o in fin if o['now_x'] <= 0.5) / len(fin), 1) if fin else None})
-    return {'hours': hours, 'tiers': out, 'checked': counts,
+    return {'hours': hours, 'tiers': out, 'checked': counts, 'claude': db.claude_usd(time.time() - hours * 3600),
             'note': 'Peak and end market cap during the hour after each rating, from our pump.fun recorder. Measured facts, not advice.'}
 
 

@@ -46,6 +46,9 @@ class Config:
     reeval_after_s: float = field(default_factory=lambda: _f('REEVAL_AFTER_MIN', 10) * 60)
     max_evals_per_token: int = field(default_factory=lambda: _i('MAX_EVALS_PER_TOKEN', 2))
     max_claude_calls_per_hour: int = field(default_factory=lambda: _i('MAX_CLAUDE_CALLS_PER_HOUR', 120))
+    max_claude_usd_per_day: float = field(default_factory=lambda: _f('MAX_CLAUDE_USD_PER_DAY', 0))   # 0 = no daily cap
+    reeval_min_score: float = field(default_factory=lambda: _f('REEVAL_MIN_SCORE', 35))   # read again only if it could still reach an alert
+    skip_copies: bool = field(default_factory=lambda: _s('SKIP_COPIES', 'true').lower() in ('1', 'true', 'yes'))
     scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
 
     # anti-rug / anti-scam / fake volume (hard fails block the alert)

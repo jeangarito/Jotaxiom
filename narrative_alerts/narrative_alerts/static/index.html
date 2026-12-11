@@ -199,7 +199,8 @@ function kv(label, value, cls = '') { return `<div class="kv"><div>${label}</div
 function bar(label, v, max, color) { return `<div class="kv"><div>${label} <b style="float:right">${v ?? '–'}${max === 10 ? '/10' : ''}</b></div>
   <div class="bar"><span style="width:${Math.max(0, Math.min(100, 100 * (v || 0) / max))}%;--c:${color}"></span></div></div>`; }
 
-const STATUS = { rated: 'Rated', blocked: 'Blocked by the safety checks', no_x_link: 'Skipped: no X link in the token', judge_failed: 'Claude could not read it' };
+const STATUS = { rated: 'Rated', blocked: 'Blocked by the safety checks', no_x_link: 'Skipped: no X link in the token', judge_failed: 'Claude could not read it',
+                 copy_skipped: 'Skipped: copy of another token (same X post or name)' };
 
 function timeline(res) {
   const evs = [...res.evals].reverse(), seen = res.seen, mk = res.market || {};
@@ -324,7 +325,8 @@ async function renderStats() {
   const s = await api('/api/stats?hours=24'), c = s.checked || {};
   $('#view').innerHTML = `
     <div class="panel"><h3>Last 24 hours</h3><div class="grid">
-      ${kv('Rated', c.rated || 0)}${kv('Blocked by safety', c.blocked || 0, 'bad')}${kv('No X link', c.no_x_link || 0)}${kv('Alerts sent', s.tiers.reduce((a, t) => a + t.alerted, 0))}</div></div>
+      ${kv('Rated', c.rated || 0)}${kv('Blocked by safety', c.blocked || 0, 'bad')}${kv('No X link', c.no_x_link || 0)}${kv('Copies skipped', c.copy_skipped || 0)}
+      ${kv('Alerts sent', s.tiers.reduce((a, t) => a + t.alerted, 0))}${kv('Claude cost', s.claude ? '$' + s.claude.usd.toFixed(2) + ` <span class="note">(${s.claude.calls} reads)</span>` : '?')}</div></div>
     <div class="panel"><h3>Did the tiers work?</h3>
       <table><tr><th>Tier</th><th>Rated</th><th>Measured</th><th>Reached 2x</th><th>Median peak</th><th>Halved</th></tr>
       ${s.tiers.map(t => `<tr><td><span class="pill" style="--c:${t.color}">${esc(t.label.replace(' narrative', ''))}</span></td><td>${t.passed_safety}</td><td>${t.outcomes_1h}</td>
