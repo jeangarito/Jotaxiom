@@ -70,6 +70,9 @@ class DB:
     def open_outcomes(self, since):
         return [self._row(r) for r in self._q("SELECT * FROM evals WHERE status = 'rated' AND evaluated_t > ? AND (outcome IS NULL OR outcome NOT LIKE '%\"final\": true%')", (since,))]
 
+    def recent_with_x(self, since):
+        return [self._row(r) for r in self._q("SELECT * FROM evals WHERE evaluated_t > ? AND status IN ('rated', 'judge_failed')", (since,))]
+
     def stats(self, since):
         rows = self._q("SELECT tier, safety_passed, alerted, outcome FROM evals WHERE status = 'rated' AND evaluated_t > ?", (since,))
         counts = self._q('SELECT status, COUNT(*) FROM evals WHERE evaluated_t > ? GROUP BY status', (since,))

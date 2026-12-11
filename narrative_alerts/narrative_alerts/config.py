@@ -64,8 +64,7 @@ class Config:
     # narrative scoring
     anthropic_model: str = field(default_factory=lambda: _s('ANTHROPIC_MODEL', 'claude-opus-5-5'))
     anthropic_effort: str = field(default_factory=lambda: _s('ANTHROPIC_EFFORT', 'low'))
-    weight_story: float = field(default_factory=lambda: _f('WEIGHT_STORY', 0.6))      # Claude's read of the story
-    weight_engagement: float = field(default_factory=lambda: _f('WEIGHT_ENGAGEMENT', 0.4))  # views / likes / reposts / replies on X
+    engagement_swing: float = field(default_factory=lambda: _f('ENGAGEMENT_SWING', 0.4))   # X engagement moves the story score +-20%
     x_bearer_token: str = field(default_factory=lambda: _s('X_BEARER_TOKEN'))           # optional: official X API, adds mention search
     fxtwitter_base: str = field(default_factory=lambda: _s('FXTWITTER_BASE', 'https://api.fxtwitter.com'))
 

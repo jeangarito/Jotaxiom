@@ -13,14 +13,15 @@ OUTCOME_WINDOW_S = 3600
 
 
 def combine(story: float, eng: float | None, narrative: dict, cfg) -> float:
-    """Final narrative score 0-100."""
+    """Final narrative score 0-100. The story (Claude) is the base; X engagement moves it up or down by up to
+    ENGAGEMENT_SWING/2 (default +-20%): engagement 50 leaves it as is, 100 adds 20%, 0 takes 20% off.
+    Red flags are not subtracted again: Claude's story score already accounts for them."""
     if eng is None:
         score = story * 0.85            # no measurable X post: the story alone, discounted
     else:
-        w = cfg.weight_story + cfg.weight_engagement
-        score = (cfg.weight_story * story + cfg.weight_engagement * eng) / w
-    score -= min(15, 5 * len(narrative.get('red_flags') or []))
-    if narrative.get('is_copycat') or 'copycat' in (narrative.get('categories') or []):
+        swing = cfg.engagement_swing
+        score = story * (1 - swing / 2 + swing * eng / 100)
+    if narrative.get('is_copycat'):
         score = min(score, 44)          # never above "low"
     return round(max(0.0, min(100.0, score)), 1)
 
@@ -32,10 +33,25 @@ class Engine:
         self.names = collections.deque(); self._seen_names = set()   # (t, name, symbol) of launches, last 24 h
         self.claude_calls = collections.deque()
         self.x_posts: dict[str, dict[str, float]] = {}    # X post id -> {mint: first seen}, last 24 h
+        self._load_x_posts()
         self.busy: set[str] = set()
         self.sem = asyncio.Semaphore(4)
 
     # ---------- helpers ----------
+    def _load_x_posts(self):
+        """Rebuild 'tokens using the same X post' from the last 24 h of evaluations, so a restart does not forget copies."""
+        try:
+            for ev in self.db.recent_with_x(time.time() - 86400):
+                d = ev['data']; link = (d.get('meta') or {}).get('x') or {}
+                key = link.get('tweet_id') or link.get('user') or link.get('community_id')
+                if key:
+                    self.x_posts.setdefault(key, {}).setdefault(ev['mint'], ev['evaluated_t'])
+                src = str(((d.get('x') or {}).get('source_post') or {}).get('id') or '')
+                if src:
+                    self.x_posts.setdefault('src:' + src, {}).setdefault(ev['mint'], ev['evaluated_t'])
+        except Exception:
+            log.exception('could not rebuild the X post index')
+
     def _ingest_names(self, now):
         with self.store.lock:
             items = [(t, m, (self.store.meta.get(m) or {})) for m, t in self.store.created.items() if m not in self._seen_names]

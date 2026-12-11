@@ -98,11 +98,13 @@ class Safety(unittest.TestCase):
 
 
 class Combine(unittest.TestCase):
-    def test_weights_flags_copycat(self):
+    def test_story_led_score(self):
         c = cfg()
-        self.assertEqual(combine(80, 60, {}, c), 72.0)
+        self.assertEqual(combine(80, 50, {}, c), 80.0)            # average engagement: story as is
+        self.assertEqual(combine(80, 10, {}, c), 67.2)            # strong story, tiny fresh post: still blue (High)
+        self.assertEqual(combine(80, 100, {}, c), 96.0)
         self.assertEqual(combine(80, None, {}, c), 68.0)
-        self.assertEqual(combine(80, 60, {'red_flags': ['a', 'b']}, c), 62.0)
+        self.assertEqual(combine(24, 2.9, {'red_flags': ['a', 'b', 'c']}, c), 19.5)   # flags not subtracted twice (was 0.6)
         self.assertEqual(combine(95, 95, {'is_copycat': True}, c), 44)
 
 

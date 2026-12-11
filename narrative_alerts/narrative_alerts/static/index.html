@@ -251,7 +251,7 @@ function renderSettings() {
     ${S.key ? '' : keyPanel}
     <div class="panel"><h3>Color code</h3><div class="legend">
       ${S.order.map(k => { const t = S.tiers[k]; return `<div><span class="pill" style="--c:${t.color}">${esc(t.label)}</span><span class="note">score ${t.min_score}+</span></div>`; }).join('')}
-    </div><p class="note">Score = 60% Claude's read of the story (who is involved, originality, timing, clarity) + 40% how the X post is doing (views, likes, reposts, replies, speed). Copycats are capped at Low. Tokens that fail the safety checks are never alerted.</p></div>
+    </div><p class="note">Score = Claude's read of the story (who is involved, originality, timing, clarity), moved up to 20% up or down by how the X post is doing (views, likes, reposts, replies, speed; the original viral post when the token links to one). Copycats are capped at Low. Tokens that fail the safety checks are never alerted.</p></div>
     <div class="panel"><h3>Phone notifications</h3>
       ${pushOk ? `<p class="note" style="margin-top:0">Alerts arrive even with the app closed. On Android: open this page in Chrome, menu → "Add to Home screen", open it from there and tap Enable. On iPhone (iOS 16.4+): Share → "Add to Home Screen" first.</p>
         <div class="row"><label>Notify me from <select id="minTier">${S.order.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(S.tiers[k].label)}</option>`).join('')}</select></label></div>

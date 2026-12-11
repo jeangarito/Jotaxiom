@@ -38,7 +38,7 @@ X post (FxTwitter, no key): text, quoted post, images, author, views, likes, rep
    └─► Claude reads name + ticker + description + post + images + "same name launched N times today"
           → categories, people involved, originality, virality, timeliness, clarity, copycat?, red flags, story score 0-100
    ▼
-score = 60% story + 40% engagement − red flags; copycats capped at Low  →  tier  →  alert (push + Telegram)
+score = story × (0.8 … 1.2 by engagement); copycats capped at Low  →  tier  →  alert (push + Telegram)
    ▼
 outcome: market cap at rating, peak and end of the following hour (Results tab: did the tiers work?)
 ```
