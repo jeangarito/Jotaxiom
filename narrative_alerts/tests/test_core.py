@@ -31,6 +31,10 @@ class Links(unittest.TestCase):
         self.assertEqual(m['x']['tweet_id'], '99999')
         self.assertEqual(gateway_url('https://cf-ipfs.com/ipfs/QmAbc', 'https://ipfs.io/ipfs/'), 'https://ipfs.io/ipfs/QmAbc')
         self.assertEqual(gateway_url('ipfs://QmAbc', 'https://gw/ipfs/'), 'https://gw/ipfs/QmAbc')
+        from narrative_alerts.metadata import candidate_urls
+        self.assertEqual(candidate_urls('https://ipfs.io/ipfs/QmAbc', 'https://a/ipfs/,https://ipfs.io/ipfs/,https://b/ipfs'),
+                         ['https://a/ipfs/QmAbc', 'https://b/ipfs/QmAbc'])
+        self.assertEqual(candidate_urls('https://j7m.io/metadata/1.json', 'https://a/ipfs/'), ['https://j7m.io/metadata/1.json'])
 
 
 FX = {'code': 200, 'tweet': {'id': '1', 'url': 'https://x.com/a/status/1', 'text': 'WE GOT THE CHINESE WOJAK', 'created_timestamp': 1_000_000,

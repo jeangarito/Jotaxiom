@@ -36,6 +36,7 @@ Fill in `.env`:
 - `ANTHROPIC_API_KEY` = the owner's Claude API key
 - `TELEGRAM_BOT_TOKEN` = the same token the old bot uses (copy it file to file, do not display it)
 - `ADMIN_TOKEN` = a new random value: `openssl rand -hex 16`; give it to the owner privately (needed in the app and for `/start` in Telegram)
+- `IPFS_GATEWAYS`: keep the default (ipfs.io stopped serving files; pump.mypinata.cloud first)
 - `WS_URL` / `RPC_URL` = the private Solana RPC the recorder already uses, if any (better than the public one)
 - `PUBLIC_URL=https://narrative.5.222.6.238.sslip.io`
 - leave `PUMP_LINK=https://pump.fun/u/jotax5` and `PUMP_REF_CODE=jotax5`

@@ -27,7 +27,7 @@ class Config:
     ws_url: str = field(default_factory=lambda: _s('WS_URL', 'wss://api.mainnet-beta.solana.com'))
     rpc_url: str = field(default_factory=lambda: _s('RPC_URL', 'https://api.mainnet-beta.solana.com'))
     db_path: str = field(default_factory=lambda: _s('DB_PATH', 'narrative_alerts.sqlite'))
-    ipfs_gateway: str = field(default_factory=lambda: _s('IPFS_GATEWAY', 'https://ipfs.io/ipfs/'))
+    ipfs_gateway: str = field(default_factory=lambda: _s('IPFS_GATEWAYS', 'https://pump.mypinata.cloud/ipfs/,https://gateway.pinata.cloud/ipfs/,https://dweb.link/ipfs/'))
 
     # which tokens get looked at (the cheap gate before any X / Claude call)
     min_age_s: float = field(default_factory=lambda: _f('MIN_AGE_SEC', 90))

@@ -25,14 +25,29 @@ def parse_x_link(url: str | None) -> dict | None:
     return None
 
 
-def gateway_url(uri: str, gateway: str) -> str:
-    """ipfs://CID or https://<any gateway>/ipfs/CID -> our gateway (public gateways are often slow or rate limited)."""
+def _cid_path(uri: str) -> str | None:
     if uri.startswith('ipfs://'):
-        return gateway + uri[7:].lstrip('/')
+        return uri[7:].lstrip('/')
     m = re.search(r'/ipfs/([A-Za-z0-9]+.*)$', uri)
-    if m:
-        return gateway + m.group(1)
-    return uri
+    return m.group(1) if m else None
+
+
+def gateway_url(uri: str, gateway: str) -> str:
+    """ipfs://CID or https://<any gateway>/ipfs/CID -> the given gateway."""
+    p = _cid_path(uri)
+    return gateway + p if p else uri
+
+
+def candidate_urls(uri: str, gateways: str) -> list[str]:
+    """Gateways in order (comma-separated), then the original URI. ipfs.io stopped serving files in 2026 (429), so it is skipped."""
+    out = []
+    if _cid_path(uri):
+        for g in [g.strip() for g in gateways.split(',') if g.strip()]:
+            if 'ipfs.io/' not in g:
+                out.append(gateway_url(uri, g if g.endswith('/') else g + '/'))
+    if 'ipfs.io/' not in uri:
+        out.append(uri)
+    return [u for u in dict.fromkeys(out) if u.startswith('http')]
 
 
 def normalize(raw: dict) -> dict:
@@ -53,9 +68,7 @@ def normalize(raw: dict) -> dict:
 async def fetch_metadata(client: httpx.AsyncClient, uri: str, gateway: str) -> dict | None:
     if not uri or not uri.startswith(('http', 'ipfs://')):
         return None
-    for url in dict.fromkeys([gateway_url(uri, gateway), uri]):   # our gateway first, then the original
-        if not url.startswith('http'):
-            continue
+    for url in candidate_urls(uri, gateway):
         try:
             r = await client.get(url, timeout=8.0, follow_redirects=True)
             if r.status_code == 200:
