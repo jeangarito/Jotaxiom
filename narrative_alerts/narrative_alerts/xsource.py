@@ -2,7 +2,7 @@
 
 Default source: the public FxTwitter API (api.fxtwitter.com, no key). Optional: the official X API v2 with X_BEARER_TOKEN,
 which also lets us search how many recent posts mention the token (mint address or $TICKER) and how much engagement they get."""
-import re, time
+import asyncio, re, time
 from datetime import datetime, timezone
 import httpx
 
@@ -77,13 +77,20 @@ class XSource:
 
     async def _get(self, url, headers=None):
         hit = self._cache.get(url)
-        if hit and time.time() - hit[0] < 120:
+        if hit and time.time() - hit[0] < (120 if hit[1] is not None else 30):     # failures are retried sooner
             return hit[1]
-        try:
-            r = await self.c.get(url, headers=headers or {'User-Agent': 'narrative-alerts/1.0'}, timeout=8.0)
-            data = r.json() if r.status_code == 200 else None
-        except (httpx.HTTPError, ValueError):
-            data = None
+        data = None
+        for attempt in range(2):        # FxTwitter sometimes answers 404/5xx for accounts that exist: one retry
+            try:
+                r = await self.c.get(url, headers=headers or {'User-Agent': 'narrative-alerts/1.0'}, timeout=8.0)
+                if r.status_code == 200:
+                    data = r.json(); break
+                if r.status_code not in (404, 429) and r.status_code < 500:
+                    break
+            except (httpx.HTTPError, ValueError):
+                pass
+            if attempt == 0:
+                await asyncio.sleep(2.0)
         self._cache[url] = (time.time(), data)
         if len(self._cache) > 2000:
             for k in list(self._cache)[:500]:

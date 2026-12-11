@@ -44,6 +44,25 @@ class MarketTest(unittest.TestCase):
         self.assertEqual(mc_text(66.7, 150), '$10.0k'); self.assertEqual(mc_text(80, None), '80 SOL'); self.assertEqual(mc_text(None, 150), '?')
 
 
+class XRetryTest(unittest.TestCase):
+    def test_retries_once_on_flaky_404(self):
+        import narrative_alerts.xsource as xs
+        class R:
+            def __init__(self, code): self.status_code = code
+            def json(self): return {'user': {'screen_name': 'lilpump', 'followers': 945528}}
+        class C:
+            n = 0
+            async def get(self, url, **k):
+                C.n += 1; return R(404 if C.n == 1 else 200)
+        async def fast(_s): return None
+        old, xs.asyncio.sleep = xs.asyncio.sleep, fast
+        try:
+            x = asyncio.run(xs.XSource(C(), 'https://fx').read({'kind': 'profile', 'user': 'lilpump'}))
+        finally:
+            xs.asyncio.sleep = old
+        self.assertEqual((C.n, x['kind'], x['author']['followers']), (2, 'profile', 945528))
+
+
 class LookupTest(unittest.TestCase):
     def client(self, store=None, market=None, db=None):
         from fastapi.testclient import TestClient
