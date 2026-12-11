@@ -12,6 +12,18 @@ def _clamp(x, lo=0.0, hi=100.0):
 
 
 def engagement(x: dict | None, mentions: dict | None = None, now: float | None = None) -> dict:
+    """Scores the token's post; if it links to another post (the original viral one), 85% of that post's score counts too."""
+    own = _engagement(x, mentions, now)
+    src = (x or {}).get('source_post')
+    if src and own['score'] is not None:
+        s = _engagement(src, None, now)
+        if s['score'] is not None and 0.85 * s['score'] > own['score']:
+            return {'score': round(0.85 * s['score'], 1), 'parts': {**s['parts'], 'own_post_score': own['score']},
+                    'flags': own['flags'] + [f for f in s['flags'] if f != 'post_older_than_7_days'] + ['scored_from_linked_source_post']}
+    return own
+
+
+def _engagement(x: dict | None, mentions: dict | None = None, now: float | None = None) -> dict:
     """Returns {'score': float|None, 'parts': {...}, 'flags': [...]}; score None when there is nothing to measure."""
     now = now or time.time()
     flags, parts = [], {}

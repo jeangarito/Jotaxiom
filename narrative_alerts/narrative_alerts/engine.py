@@ -31,6 +31,7 @@ class Engine:
         self.meta_cache: dict[str, dict | None] = {}
         self.names = collections.deque(); self._seen_names = set()   # (t, name, symbol) of launches, last 24 h
         self.claude_calls = collections.deque()
+        self.x_posts: dict[str, dict[str, float]] = {}    # X post id -> {mint: first seen}, last 24 h
         self.busy: set[str] = set()
         self.sem = asyncio.Semaphore(4)
 
@@ -116,14 +117,24 @@ class Engine:
 
         if not self._claude_budget_ok(now):
             log.warning('Claude hourly budget reached; %s waits', mint); return None
+        key = link.get('tweet_id') or link.get('user') or link.get('community_id') or ''
+        seen = self.x_posts.setdefault(key, {}); seen.setdefault(mint, now)
+        for k in [k for k, v in self.x_posts.items() if all(t < now - 86400 for t in v.values())]:
+            self.x_posts.pop(k, None)
+        same_x = sum(1 for m, t in seen.items() if m != mint and t > now - 86400)
         x, mentions = await asyncio.gather(self.x.read(link), self.x.mentions(mint, base['symbol'] or ''))
         eng = engagement(x, mentions, now)
         imgs = []
         for url in ([(meta or {}).get('image')] + ((x or {}).get('images') or []))[:3]:
-            img = await fetch_image(self.c, url) if url else None
+            img = await fetch_image(self.c, url, cfg.ipfs_gateway) if url else None
             if img:
                 imgs.append(img)
-        ctx = build_context(base, meta, x, self.copies(base['name'], base['symbol']))
+        if x and x.get('source_post'):
+            src_id = str(x['source_post'].get('id') or '')
+            if src_id:
+                s2 = self.x_posts.setdefault('src:' + src_id, {}); s2.setdefault(mint, now)
+                same_x = max(same_x, sum(1 for m in s2 if m != mint))
+        ctx = build_context(base, meta, x, {**self.copies(base['name'], base['symbol']), 'same_x': same_x})
         self.claude_calls.append(now)
         read = await self.judge.judge(ctx, imgs[:2])
         if read is None:
@@ -134,7 +145,8 @@ class Engine:
         tier = tier_for(score)
         row = {**base, 'status': 'rated', 'tier': tier, 'score': score, 'story_score': nar['story_score'], 'engagement_score': eng['score'],
                'safety_passed': True, 'data': {'narrative': nar, 'engagement': eng, 'x': x, 'mentions': mentions, 'meta': meta,
-                                               'safety': safe, 'copies': ctx['same_name_tokens_last_24h']}}
+                                               'safety': safe, 'copies': ctx['same_name_tokens_last_24h'],
+                                               'same_x_post': same_x}}
         row['id'] = self.db.add_eval(row)
         _n, _t, alerted_tiers = self.db.history(mint)
         upgrade = all(ORDER.index(tier) < ORDER.index(a) for a in alerted_tiers)   # first alert, or a better tier than before

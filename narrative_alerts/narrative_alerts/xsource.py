@@ -2,7 +2,7 @@
 
 Default source: the public FxTwitter API (api.fxtwitter.com, no key). Optional: the official X API v2 with X_BEARER_TOKEN,
 which also lets us search how many recent posts mention the token (mint address or $TICKER) and how much engagement they get."""
-import time
+import re, time
 from datetime import datetime, timezone
 import httpx
 
@@ -56,6 +56,20 @@ def parse_fx_user(data: dict) -> dict | None:
             'images': [u['avatar_url']] if u.get('avatar_url') else [], 'source': 'fxtwitter'}
 
 
+_STATUS = re.compile(r'(?:x|twitter)\.com/([A-Za-z0-9_]{1,20})/status/(\d{5,25})', re.I)
+
+
+def linked_status(x: dict | None) -> dict | None:
+    """The first other X post linked in the text (dev posts often point to the real viral post)."""
+    if not x or not x.get('text'):
+        return None
+    own = str(x.get('id') or '')
+    for m in _STATUS.finditer(x['text']):
+        if m.group(2) != own:
+            return {'kind': 'tweet', 'user': m.group(1), 'tweet_id': m.group(2), 'url': f'https://x.com/{m.group(1)}/status/{m.group(2)}'}
+    return None
+
+
 class XSource:
     def __init__(self, client: httpx.AsyncClient, fx_base: str, bearer: str = ''):
         self.c, self.fx, self.bearer = client, fx_base.rstrip('/'), bearer
@@ -80,7 +94,13 @@ class XSource:
         if not link:
             return None
         if link['kind'] == 'tweet':
-            return parse_fx_tweet(await self._get(f"{self.fx}/{link['user']}/status/{link['tweet_id']}"))
+            x = parse_fx_tweet(await self._get(f"{self.fx}/{link['user']}/status/{link['tweet_id']}"))
+            src = linked_status(x)
+            if x and src:
+                x['source_post'] = parse_fx_tweet(await self._get(f"{self.fx}/{src['user']}/status/{src['tweet_id']}"))
+                if x['source_post'] and not x['images']:
+                    x['images'] = x['source_post'].get('images') or []
+            return x
         if link['kind'] == 'profile':
             return parse_fx_user(await self._get(f"{self.fx}/2/profile/{link['user']}")
                                  or await self._get(f"{self.fx}/{link['user']}"))

@@ -55,7 +55,10 @@ What makes a strong narrative (score high):
 
 What makes it weak (score low):
 - Random words, generic animal/coin names, AI slop images with no joke, nothing to talk about.
-- A copy of a token that already exists or just ran (several tokens with the same name in the last 24 h is a strong sign).
+- A copy of a token that already exists or just ran (several tokens with the same name, or other tokens using the same X post,
+  in the last 24 h is a strong sign; a translated name of the same story counts as a copy).
+- The token's own post is often from a small account that links to the real viral post (linked_source_post): judge the story
+  by that source post, and note when the token's post misrepresents it.
 - The X link points to an unrelated or very old post, or to a famous account only to borrow credibility.
 - Claims of partnerships, airdrops or "official" status that are not backed by the post itself (also add a red flag).
 
@@ -69,29 +72,38 @@ def _token_block(ctx: dict) -> str:
     return '<token>\n' + json.dumps(ctx, ensure_ascii=False, indent=1) + '\n</token>\nRate this narrative.'
 
 
-async def fetch_image(client: httpx.AsyncClient, url: str, max_bytes=3_500_000) -> dict | None:
-    if not url or not url.startswith('http'):
+async def fetch_image(client: httpx.AsyncClient, url: str, gateways: str = '', max_bytes=3_500_000) -> dict | None:
+    from .metadata import candidate_urls
+    if not url:
         return None
-    try:
-        r = await client.get(url, timeout=8.0, follow_redirects=True)
-    except httpx.HTTPError:
-        return None
-    ct = (r.headers.get('content-type') or '').split(';')[0].strip().lower()
-    if r.status_code != 200 or ct not in ('image/jpeg', 'image/png', 'image/gif', 'image/webp') or len(r.content) > max_bytes:
-        return None
-    return {'type': 'image', 'source': {'type': 'base64', 'media_type': ct, 'data': base64.standard_b64encode(r.content).decode()}}
+    for u in (candidate_urls(url, gateways) if gateways else [url]):
+        if not u.startswith('http'):
+            continue
+        try:
+            r = await client.get(u, timeout=8.0, follow_redirects=True)
+        except httpx.HTTPError:
+            continue
+        ct = (r.headers.get('content-type') or '').split(';')[0].strip().lower()
+        if r.status_code == 200 and ct in ('image/jpeg', 'image/png', 'image/gif', 'image/webp') and len(r.content) <= max_bytes:
+            return {'type': 'image', 'source': {'type': 'base64', 'media_type': ct, 'data': base64.standard_b64encode(r.content).decode()}}
+    return None
 
 
 def build_context(token: dict, meta: dict | None, x: dict | None, copies: dict) -> dict:
     ctx = {'name': token.get('name'), 'ticker': token.get('symbol'), 'description': (meta or {}).get('description', ''),
            'links': (meta or {}).get('links', {}),
-           'same_name_tokens_last_24h': copies.get('same_name', 0), 'same_ticker_tokens_last_24h': copies.get('same_symbol', 0)}
+           'same_name_tokens_last_24h': copies.get('same_name', 0), 'same_ticker_tokens_last_24h': copies.get('same_symbol', 0),
+           'other_tokens_using_same_x_post_24h': copies.get('same_x', 0)}
     if x:
         ctx['x'] = {k: x.get(k) for k in ('kind', 'url', 'text', 'views', 'likes', 'reposts', 'replies', 'quotes', 'has_video', 'tweets', 'note') if x.get(k) not in (None, '')}
         a = x.get('author') or {}
         ctx['x']['author'] = {k: a.get(k) for k in ('name', 'handle', 'followers', 'verified', 'bio') if a.get(k) not in (None, '')}
         if x.get('quoted'):
             ctx['x']['quoted_post'] = x['quoted']
+        src = x.get('source_post')
+        if src:
+            ctx['x']['linked_source_post'] = {k: src.get(k) for k in ('url', 'text', 'views', 'likes', 'reposts', 'replies') if src.get(k) not in (None, '')}
+            ctx['x']['linked_source_post']['author'] = {k: (src.get('author') or {}).get(k) for k in ('name', 'handle', 'followers', 'verified')}
     else:
         ctx['x'] = None
     return ctx

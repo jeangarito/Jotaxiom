@@ -38,7 +38,7 @@ class EngineTest(unittest.TestCase):
         import narrative_alerts.engine as eng
         eng.fetch_metadata = no_meta
 
-        async def no_image(client, url): return None
+        async def no_image(client, url, *a): return None
         eng.fetch_image = no_image
 
     def run_engine(self, score, **kw):

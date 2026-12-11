@@ -104,3 +104,16 @@ class Combine(unittest.TestCase):
         self.assertEqual(combine(80, None, {}, c), 68.0)
         self.assertEqual(combine(80, 60, {'red_flags': ['a', 'b']}, c), 62.0)
         self.assertEqual(combine(95, 95, {'is_copycat': True}, c), 44)
+
+
+class LinkedSource(unittest.TestCase):
+    def test_small_dev_post_scored_by_linked_viral_post(self):
+        from narrative_alerts.xsource import linked_status
+        now = 1_000_000 + 1800
+        dev = parse_fx_tweet({'tweet': {**FX['tweet'], 'id': '5', 'text': 'NEW BABY MONKEY going viral https://x.com/zoo_official/status/777777',
+                                        'views': 43, 'likes': 0, 'retweets': 0, 'replies': 0, 'quotes': 0, 'author': {'followers': 50}}})
+        self.assertEqual(linked_status(dev)['tweet_id'], '777777')
+        own = engagement(dev, now=now)['score']
+        dev['source_post'] = parse_fx_tweet(FX)
+        e = engagement(dev, now=now)
+        self.assertGreater(e['score'], own); self.assertIn('scored_from_linked_source_post', e['flags'])
