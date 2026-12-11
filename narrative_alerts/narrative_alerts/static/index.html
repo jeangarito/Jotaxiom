@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Narrative Alerts</title>
+<meta name="theme-color" content="#0b0d14">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  :root {
+    --bg: #0b0d14; --panel: #131722; --panel2: #1a1f2d; --line: #262c3d; --text: #e7eaf3; --muted: #8b93a7;
+    --very_high: #a855f7; --high: #3b82f6; --regular: #f8fafc; --low: #facc15; --very_bad: #ef4444; --ok: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: inherit; }
+  header { position: sticky; top: 0; z-index: 5; background: rgba(11,13,20,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
+           padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
+  .top { display: flex; align-items: center; gap: 10px; max-width: 860px; margin: 0 auto; }
+  .logo { width: 28px; height: 28px; }
+  h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: .2px; }
+  .live { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  nav { display: flex; gap: 4px; max-width: 860px; margin: 10px auto 0; }
+  nav a { text-decoration: none; padding: 6px 12px; border-radius: 8px; color: var(--muted); font-weight: 600; font-size: 14px; }
+  nav a.active { background: var(--panel2); color: var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 14px 16px 90px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 13px;
+          cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .chip.on { border-color: var(--c, #fff); box-shadow: inset 0 0 0 1px var(--c, #fff); }
+  .chip .sw { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .toggle { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .card { display: block; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--c);
+          border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .card:hover { background: var(--panel2); }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill { background: var(--c); color: #0b0d14; font-weight: 800; font-size: 11px; letter-spacing: .4px; padding: 3px 8px; border-radius: 6px; text-transform: uppercase; }
+  .score { margin-left: auto; font-weight: 800; font-size: 22px; color: var(--c); font-variant-numeric: tabular-nums; }
+  .score small { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .sym { font-weight: 800; font-size: 16px; }
+  .name { color: var(--muted); }
+  .summary { margin: 6px 0 8px; }
+  .meta { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; }
+  .meta b { color: var(--text); font-weight: 600; }
+  .tag { font-size: 11.5px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; color: #c9cfdd; }
+  .warn { color: var(--low); }
+  .bad { color: var(--very_bad); }
+  .good { color: var(--ok); }
+  .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .panel h3 { margin: 0 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  .kv { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+  .kv div:first-child { color: var(--muted); font-size: 12px; }
+  .kv div:last-child { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bar span { display: block; height: 100%; background: var(--c); }
+  ul.checks { list-style: none; padding: 0; margin: 0; }
+  ul.checks li { padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+  ul.checks li:last-child { border: 0; }
+  .btn { border: 0; background: var(--high); color: #fff; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .btn.ghost { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+  .links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .links a { text-decoration: none; }
+  select, input[type=text], input[type=password] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 6px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .legend { display: grid; gap: 8px; }
+  .legend div { display: flex; align-items: center; gap: 10px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; color: var(--muted); }
+  .toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--panel2);
+           border: 1px solid var(--line); border-left: 5px solid var(--c, var(--high)); border-radius: 10px; padding: 10px 14px; z-index: 9; max-width: 92vw;
+           box-shadow: 0 8px 30px rgba(0,0,0,.5); display: none; }
+  .note { color: var(--muted); font-size: 12.5px; }
+  .tweet { background: var(--panel2); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <img class="logo" src="/icon.svg" alt="">
+    <h1>Narrative Alerts</h1>
+    <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">connecting…</span></div>
+  </div>
+  <nav>
+    <a href="#/" data-r="feed">Feed</a>
+    <a href="#/stats" data-r="stats">Results</a>
+    <a href="#/settings" data-r="settings">Alerts</a>
+  </nav>
+</header>
+<main id="view"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+const S = { cfg: null, tiers: {}, order: [], filter: new Set(JSON.parse(localStorage.filter || '[]')), unsafe: localStorage.unsafe === '1',
+            items: [], lastTop: null, key: localStorage.accessKey || '' };
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => n == null ? '?' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : Math.round(n).toString();
+const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.round(s / 60) + 'm' : (s / 3600).toFixed(1) + 'h'; };
+const nice = s => String(s || '').replace(/_/g, ' ');
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-access-key': S.key, ...(opts.headers || {}) } });
+  if (r.status === 401) { location.hash = '#/settings'; throw new Error('access key required'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+function toast(html, color) { const t = $('#toast'); t.innerHTML = html; t.style.setProperty('--c', color || 'var(--high)'); t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 6000); }
+
+function tierPill(k) { const t = S.tiers[k]; return `<span class="pill" style="--c:${t.color}">${esc(t.label)}</span>`; }
+
+function card(ev) {
+  const t = S.tiers[ev.tier], d = ev.data || {}, n = d.narrative || {}, x = d.x || {}, m = (d.safety || {}).metrics || {};
+  const warns = (d.safety || {}).warnings || [], fails = (d.safety || {}).fails || [];
+  return `<a class="card" style="--c:${t.color}" href="#/token/${ev.mint}">
+    <div class="row">${tierPill(ev.tier)}<span class="sym">$${esc(ev.symbol)}</span><span class="name">${esc(ev.name)}</span>
+      <span class="score">${Math.round(ev.score)}<small>/100</small></span></div>
+    <div class="summary">${esc(n.summary)}</div>
+    <div class="row" style="margin-bottom:8px">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}</div>
+    <div class="meta">
+      ${x.kind === 'tweet' ? `<span>𝕏 <b>${fmt(x.views)}</b> views · <b>${fmt(x.likes)}</b> likes · <b>${fmt(x.reposts)}</b> reposts · <b>${fmt(x.replies)}</b> replies</span>` : ''}
+      <span>MC <b>${Math.round(m.mc_sol || 0)}</b> SOL</span><span>${ago(ev.evaluated_t)} ago</span>
+      ${ev.safety_passed ? `<span class="good">✓ safety</span>` : `<span class="bad">✗ ${esc(nice((fails[0] || {}).code))}</span>`}
+      ${warns.length ? `<span class="warn">⚠ ${esc(warns.map(w => nice(w.code)).join(', '))}</span>` : ''}
+    </div></a>`;
+}
+
+async function loadFeed(silent) {
+  const tiers = [...S.filter].join(',');
+  const res = await api(`/api/feed?limit=150&include_unsafe=${S.unsafe ? 1 : 0}${tiers ? '&tier=' + tiers : ''}`);
+  const top = res.items[0];
+  if (silent && top && S.lastTop && top.id !== S.lastTop && top.alerted) {
+    const t = S.tiers[top.tier]; toast(`${t.emoji} <b>${esc(t.label)}</b> · $${esc(top.symbol)} — ${esc((top.data.narrative || {}).summary || '')}`, t.color);
+  }
+  S.lastTop = top ? top.id : S.lastTop; S.items = res.items;
+  setLive(true);
+  if (route() === 'feed') renderFeed();
+}
+
+function renderFeed() {
+  const chips = S.order.map(k => { const t = S.tiers[k];
+    return `<button class="chip ${S.filter.has(k) ? 'on' : ''}" style="--c:${t.color}" data-t="${k}"><span class="sw"></span>${esc(t.label.replace(' narrative', ''))}</button>`; }).join('');
+  $('#view').innerHTML = `<div class="chips">${chips}
+      <label class="toggle"><input type="checkbox" id="unsafe" ${S.unsafe ? 'checked' : ''}> show unsafe</label></div>
+    ${S.items.length ? S.items.map(card).join('') : `<div class="empty">No tokens rated yet.<br><span class="note">Only tokens with real activity, an X link and clean safety checks get rated. This can take a few minutes.</span></div>`}`;
+  $('#view').querySelectorAll('.chip').forEach(b => b.onclick = () => { const k = b.dataset.t; S.filter.has(k) ? S.filter.delete(k) : S.filter.add(k);
+    localStorage.filter = JSON.stringify([...S.filter]); loadFeed(); });
+  $('#unsafe').onchange = e => { S.unsafe = e.target.checked; localStorage.unsafe = S.unsafe ? '1' : '0'; loadFeed(); };
+}
+
+function kv(label, value, cls = '') { return `<div class="kv"><div>${label}</div><div class="${cls}">${value}</div></div>`; }
+function bar(label, v, max, color) { return `<div class="kv"><div>${label} <b style="float:right">${v ?? '–'}${max === 10 ? '/10' : ''}</b></div>
+  <div class="bar"><span style="width:${Math.max(0, Math.min(100, 100 * (v || 0) / max))}%;--c:${color}"></span></div></div>`; }
+
+async function renderToken(mint) {
+  $('#view').innerHTML = '<div class="empty">Loading…</div>';
+  let res; try { res = await api('/api/token/' + mint); } catch (e) { $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const ev = res.latest, t = S.tiers[ev.tier] || S.tiers.very_bad, d = ev.data || {}, n = d.narrative || {}, x = d.x || {}, sf = d.safety || {}, m = sf.metrics || {},
+        v = m.volume_10m || {}, en = d.engagement || {}, o = ev.outcome, a = x.author || {};
+  $('#view').innerHTML = `
+    <div class="card" style="--c:${t.color};cursor:default">
+      <div class="row">${ev.tier ? tierPill(ev.tier) : ''}<span class="sym">$${esc(ev.symbol)}</span><span class="name">${esc(ev.name)}</span>
+        <span class="score">${ev.score != null ? Math.round(ev.score) : '–'}<small>/100</small></span></div>
+      <div class="summary">${esc(n.summary || '')}</div>
+      <div class="row">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}
+        ${(n.people_mentioned || []).map(p => `<span class="tag">👤 ${esc(p)}</span>`).join('')}</div>
+      <p class="note" style="margin:10px 0 0">${esc(n.reasoning || '')}</p>
+      ${(n.red_flags || []).length ? `<p class="bad" style="margin:8px 0 0">⚑ ${esc(n.red_flags.join(' · '))}</p>` : ''}
+    </div>
+    <div class="panel"><h3>Score</h3><div class="grid">
+      ${bar('Story (Claude)', ev.story_score, 100, t.color)}${bar('Engagement (X)', en.score, 100, t.color)}
+      ${bar('Originality', n.originality, 10, t.color)}${bar('Virality', n.virality, 10, t.color)}
+      ${bar('Timeliness', n.timeliness, 10, t.color)}${bar('Clarity', n.clarity, 10, t.color)}</div>
+      ${(en.flags || []).length ? `<p class="warn" style="margin:10px 0 0">⚠ ${esc(en.flags.map(nice).join(' · '))}</p>` : ''}</div>
+    ${x.kind ? `<div class="panel"><h3>𝕏 ${x.kind === 'tweet' ? 'Post' : esc(x.kind)}</h3>
+      ${a.handle ? `<p style="margin:0 0 8px"><b>${esc(a.name)}</b> <span class="note">@${esc(a.handle)} · ${fmt(a.followers)} followers${a.verified ? ' · verified' : ''}</span></p>` : ''}
+      ${x.text ? `<div class="tweet">${esc(x.text)}</div>` : ''}
+      ${x.kind === 'tweet' ? `<div class="grid" style="margin-top:10px">${kv('Views', fmt(x.views))}${kv('Likes', fmt(x.likes))}${kv('Reposts', fmt(x.reposts))}
+        ${kv('Replies', fmt(x.replies))}${kv('Quotes', fmt(x.quotes))}${kv('Posted', x.created_ts ? ago(x.created_ts) + ' ago' : '?')}</div>` : ''}
+      ${d.mentions ? `<p class="note">Other posts mentioning it: ${d.mentions.posts} (${fmt(d.mentions.views)} views)</p>` : ''}</div>` : ''}
+    <div class="panel"><h3>Safety ${sf.passed ? '<span class="good">· passed</span>' : '<span class="bad">· failed</span>'}</h3>
+      <ul class="checks">
+        ${(sf.fails || []).map(f => `<li class="bad">✗ ${esc(f.detail)}</li>`).join('')}
+        ${(sf.warnings || []).map(f => `<li class="warn">⚠ ${esc(f.detail)}</li>`).join('')}
+        ${sf.passed ? `<li class="good">✓ No rug, scam-creator or fake-volume signal above the limits</li>` : ''}
+      </ul>
+      <div class="grid" style="margin-top:10px">
+        ${kv('Market cap', Math.round(m.mc_sol || 0) + ' SOL')}${kv('Age', Math.round((m.age_s || 0) / 60) + ' min')}${kv('Top 10 hold', (m.top10_pct ?? '?') + '%')}
+        ${kv('Creator holds', (m.dev_hold_pct ?? '?') + '%')}${kv('Bundled at launch', (m.bundle_pct ?? '?') + '%')}${kv('Buyers', m.unique_buyers ?? '?')}
+        ${kv('Creator tokens 24h', m.creator_tokens_24h ?? '?')}${kv('3 wallets = volume', v.top3_volume_share != null ? Math.round(100 * v.top3_volume_share) + '%' : '?')}
+        ${kv('Back-and-forth volume', v.roundtrip_volume_share != null ? Math.round(100 * v.roundtrip_volume_share) + '%' : '?')}
+        ${kv('Buyers per trade', v.buyers_per_trade ?? '?')}${kv('From peak', (m.from_peak_pct ?? '?') + '%')}${kv('Volume 10 min', (v.volume_sol ?? '?') + ' SOL')}
+      </div></div>
+    ${o ? `<div class="panel"><h3>After the rating ${o.final ? '(1 hour)' : `(${o.minutes} min so far)`}</h3><div class="grid">
+      ${kv('MC at rating', o.mc_at_rating_sol + ' SOL')}${kv('Peak', o.peak_x + 'x', o.peak_x >= 2 ? 'good' : '')}${kv('Now', o.now_x + 'x', o.now_x < 1 ? 'bad' : 'good')}
+      ${kv('Lowest', o.trough_x + 'x')}</div></div>` : ''}
+    <div class="panel"><div class="links">
+      <a class="btn" href="https://pump.fun/coin/${ev.mint}" target="_blank" rel="noopener">pump.fun</a>
+      <a class="btn ghost" href="https://dexscreener.com/solana/${ev.mint}" target="_blank" rel="noopener">DexScreener</a>
+      ${x.url ? `<a class="btn ghost" href="${esc(x.url)}" target="_blank" rel="noopener">Open on X</a>` : ''}
+      <button class="btn ghost" id="copy">Copy address</button></div>
+      <p class="mono">${esc(ev.mint)}</p><p class="note">Rated ${ago(ev.evaluated_t)} ago · alerts are facts, not financial advice.</p></div>`;
+  $('#copy').onclick = () => navigator.clipboard.writeText(ev.mint).then(() => toast('Address copied'));
+}
+
+async function renderStats() {
+  $('#view').innerHTML = '<div class="empty">Loading…</div>';
+  const s = await api('/api/stats?hours=24'), c = s.checked || {};
+  $('#view').innerHTML = `
+    <div class="panel"><h3>Last 24 hours</h3><div class="grid">
+      ${kv('Rated', c.rated || 0)}${kv('Blocked by safety', c.blocked || 0, 'bad')}${kv('No X link', c.no_x_link || 0)}${kv('Alerts sent', s.tiers.reduce((a, t) => a + t.alerted, 0))}</div></div>
+    <div class="panel"><h3>Did the tiers work?</h3>
+      <table><tr><th>Tier</th><th>Rated</th><th>Measured</th><th>Reached 2x</th><th>Median peak</th><th>Halved</th></tr>
+      ${s.tiers.map(t => `<tr><td><span class="pill" style="--c:${t.color}">${esc(t.label.replace(' narrative', ''))}</span></td><td>${t.passed_safety}</td><td>${t.outcomes_1h}</td>
+        <td>${t.reached_2x_pct == null ? '–' : t.reached_2x_pct + '%'}</td><td>${t.median_peak_x == null ? '–' : t.median_peak_x + 'x'}</td>
+        <td>${t.halved_pct == null ? '–' : t.halved_pct + '%'}</td></tr>`).join('')}</table>
+      <p class="note">${esc(s.note)} "Reached 2x": peak market cap at least double the market cap at the moment of the rating. "Halved": half or less one hour later.</p></div>`;
+}
+
+function renderSettings() {
+  const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && S.cfg.vapid_public_key;
+  const cur = localStorage.minTier || S.cfg.alert_min_tier;
+  $('#view').innerHTML = `
+    <div class="panel"><h3>Color code</h3><div class="legend">
+      ${S.order.map(k => { const t = S.tiers[k]; return `<div><span class="pill" style="--c:${t.color}">${esc(t.label)}</span><span class="note">score ${t.min_score}+</span></div>`; }).join('')}
+    </div><p class="note">Score = 60% Claude's read of the story (who is involved, originality, timing, clarity) + 40% how the X post is doing (views, likes, reposts, replies, speed). Copycats are capped at Low. Tokens that fail the safety checks are never alerted.</p></div>
+    <div class="panel"><h3>Phone notifications</h3>
+      ${pushOk ? `<p class="note" style="margin-top:0">Alerts arrive even with the app closed. On Android: open this page in Chrome, menu → "Add to Home screen", open it from there and tap Enable. On iPhone (iOS 16.4+): Share → "Add to Home Screen" first.</p>
+        <div class="row"><label>Notify me from <select id="minTier">${S.order.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(S.tiers[k].label)}</option>`).join('')}</select></label></div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="enable">Enable notifications</button><button class="btn ghost" id="test">Send test</button><button class="btn ghost" id="disable">Turn off</button></div>
+        <p class="note" id="pushState"></p>`
+      : `<p class="note">${S.cfg.vapid_public_key ? 'This browser does not support push notifications.' : 'Push is not configured on the server (VAPID keys missing).'}</p>`}
+    </div>
+    <div class="panel"><h3>Telegram</h3><p class="note" style="margin:0">${S.cfg.telegram ? 'Open your bot in Telegram and send <b>/start</b>' + (S.cfg.needs_key ? ' followed by your access key' : '') + '. Then <b>/min high</b> (or very_high, regular…) to choose the tier, <b>/last</b> for the latest, <b>/stop</b> to pause.' : 'Telegram is not configured on the server (TELEGRAM_BOT_TOKEN).'}</p></div>
+    ${S.cfg.needs_key ? `<div class="panel"><h3>Access key</h3><div class="row"><input type="password" id="key" value="${esc(S.key)}" placeholder="access key"><button class="btn ghost" id="saveKey">Save</button></div></div>` : ''}`;
+  if ($('#saveKey')) $('#saveKey').onclick = () => { S.key = $('#key').value.trim(); localStorage.accessKey = S.key; toast('Saved'); loadFeed(); };
+  if (!pushOk) return;
+  const state = $('#pushState');
+  navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => state.textContent = s ? 'Notifications are on for this device.' : 'Notifications are off on this device.');
+  $('#minTier').onchange = e => { localStorage.minTier = e.target.value; subscribe(true); };
+  $('#enable').onclick = () => subscribe(false);
+  $('#test').onclick = async () => { const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!s) return toast('Enable notifications first'); const r = await api('/api/push/test', { method: 'POST', body: JSON.stringify({ endpoint: s.endpoint }) });
+    toast(r.sent ? 'Test sent' : 'Could not send the test'); };
+  $('#disable').onclick = async () => { const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (s) { await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: s.endpoint }) }); await s.unsubscribe(); }
+    state.textContent = 'Notifications are off on this device.'; };
+}
+
+function b64ToBytes(b64) { const p = '='.repeat((4 - b64.length % 4) % 4); const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0))); }
+async function subscribe(onlyIfOn) {
+  const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+  if (!sub) { if (onlyIfOn) return;
+    if (await Notification.requestPermission() !== 'granted') return toast('Notifications were blocked in the browser settings');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(S.cfg.vapid_public_key) }); }
+  const min = localStorage.minTier || S.cfg.alert_min_tier;
+  await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON(), min_tier: min }) });
+  $('#pushState').textContent = `Notifications are on for this device (from ${S.tiers[min].label}).`; toast('Notifications on');
+}
+
+function setLive(ok) { $('#dot').classList.toggle('on', ok); $('#liveTxt').textContent = ok ? 'live' : 'offline'; }
+function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : 'feed'; }
+async function render() {
+  const r = route(); document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.r === r));
+  try {
+    if (r === 'token') await renderToken(location.hash.slice(8));
+    else if (r === 'stats') await renderStats();
+    else if (r === 'settings') renderSettings();
+    else { renderFeed(); await loadFeed(); }
+  } catch (e) { if (r !== 'settings') $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+(async () => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+  S.cfg = await (await fetch('/api/config')).json();
+  S.cfg.tiers.forEach(t => S.tiers[t.key] = t); S.order = S.cfg.tiers.map(t => t.key);
+  window.addEventListener('hashchange', render); await render();
+  if (route() !== 'feed') loadFeed(true).catch(() => setLive(false));
+  setInterval(() => loadFeed(true).catch(() => setLive(false)), 10000);
+})();
+</script>
+</body>
+</html>

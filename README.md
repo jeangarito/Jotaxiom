@@ -6,6 +6,14 @@ Everything runs in **paper mode**: no real money and no wallet connected. The go
 
 ---
 
+## New: Narrative Alerts (Dec 11, 2026)
+
+pump.fun tokens rated by their **narrative** (Claude reads the X post, images and who is involved, plus views, likes, reposts and replies),
+after anti-rug, anti-scam and anti-fake-volume checks. Five color tiers (🟣 very high, 🔵 high, ⚪ regular, 🟡 low, 🔴 very bad), alerts
+on the phone (installable web app with push) and on Telegram. Alerts only, no trading. See [`narrative_alerts/`](narrative_alerts/README.md).
+
+---
+
 ## New: Launch Survival (built from Dec 1, 2026, for the CoinGecko × Superteam "Long Tail" hackathon)
 
 **Live:** <https://5.222.6.238.sslip.io/survival> · JSON: <https://5.222.6.238.sslip.io/v1/survival> · both free.

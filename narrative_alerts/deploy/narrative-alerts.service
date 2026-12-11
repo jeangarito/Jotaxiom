@@ -1,0 +1,17 @@
+[Unit]
+Description=Narrative Alerts (pump.fun narrative ratings + alerts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+WorkingDirectory=/opt/jotaxiom/narrative_alerts
+EnvironmentFile=/opt/jotaxiom/narrative_alerts/.env
+ExecStart=/opt/jotaxiom/narrative_alerts/.venv/bin/python -m narrative_alerts.app
+Restart=always
+RestartSec=5
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target

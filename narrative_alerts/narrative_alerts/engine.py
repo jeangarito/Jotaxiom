@@ -1,0 +1,190 @@
+"""The loop: every few seconds pick tokens that are getting real activity, run the safety gate, read their X post, ask Claude
+about the story, combine story + engagement into a score and a tier, alert, then measure what the price did in the next hour."""
+import asyncio, collections, logging, time
+from launch_risk.features import SUPPLY
+from . import safety as safety_mod
+from .engagement import engagement
+from .metadata import fetch_metadata
+from .narrative import build_context, fetch_image
+from .tiers import ORDER, tier_for, at_least
+
+log = logging.getLogger('engine')
+OUTCOME_WINDOW_S = 3600
+
+
+def combine(story: float, eng: float | None, narrative: dict, cfg) -> float:
+    """Final narrative score 0-100."""
+    if eng is None:
+        score = story * 0.85            # no measurable X post: the story alone, discounted
+    else:
+        w = cfg.weight_story + cfg.weight_engagement
+        score = (cfg.weight_story * story + cfg.weight_engagement * eng) / w
+    score -= min(15, 5 * len(narrative.get('red_flags') or []))
+    if narrative.get('is_copycat') or 'copycat' in (narrative.get('categories') or []):
+        score = min(score, 44)          # never above "low"
+    return round(max(0.0, min(100.0, score)), 1)
+
+
+class Engine:
+    def __init__(self, cfg, store, db, client, xsource, judge, notifier):
+        self.cfg, self.store, self.db, self.c, self.x, self.judge, self.notify = cfg, store, db, client, xsource, judge, notifier
+        self.meta_cache: dict[str, dict | None] = {}
+        self.names = collections.deque(); self._seen_names = set()   # (t, name, symbol) of launches, last 24 h
+        self.claude_calls = collections.deque()
+        self.busy: set[str] = set()
+        self.sem = asyncio.Semaphore(4)
+
+    # ---------- helpers ----------
+    def _ingest_names(self, now):
+        with self.store.lock:
+            items = [(t, m, (self.store.meta.get(m) or {})) for m, t in self.store.created.items() if m not in self._seen_names]
+        for t, m, meta in items:
+            self._seen_names.add(m); self.names.append((t, (meta.get('name') or '').strip().lower(), (meta.get('symbol') or '').strip().lower()))
+        while self.names and self.names[0][0] < now - 86400:
+            self.names.popleft()
+        if len(self._seen_names) > 200_000:
+            self._seen_names = set(list(self._seen_names)[-100_000:])
+
+    def copies(self, name, symbol):
+        n, s = (name or '').strip().lower(), (symbol or '').strip().lower()
+        return {'same_name': max(0, sum(1 for _, a, _b in self.names if a and a == n) - 1),
+                'same_symbol': max(0, sum(1 for _, _a, b in self.names if b and b == s) - 1)}
+
+    def _claude_budget_ok(self, now):
+        while self.claude_calls and self.claude_calls[0] < now - 3600:
+            self.claude_calls.popleft()
+        return len(self.claude_calls) < self.cfg.max_claude_calls_per_hour
+
+    def candidates(self, now):
+        cfg, out = self.cfg, []
+        with self.store.lock:
+            for m, tc in self.store.created.items():
+                age = now - tc
+                if age < cfg.min_age_s or age > cfg.max_age_s or m in self.busy:
+                    continue
+                L = self.store.trades.get(m) or []
+                if len(L) < cfg.min_trades or not all(x.get('sol_curve', True) for x in L[:5]):
+                    continue
+                mc = L[-1]['price'] * SUPPLY
+                if mc < cfg.min_mc_sol or len({x['wallet'] for x in L if x['side'] == 'buy'}) < cfg.min_unique_buyers:
+                    continue
+                out.append((mc, m))
+        out.sort(reverse=True)    # most active first
+        ready = []
+        for _mc, m in out:
+            n, last_t, _alerted = self.db.history(m)
+            if n >= cfg.max_evals_per_token or (last_t and now - last_t < cfg.reeval_after_s):
+                continue
+            ready.append(m)
+        return ready[:8]
+
+    # ---------- one token ----------
+    async def evaluate(self, mint):
+        cfg, now = self.cfg, time.time()
+        with self.store.lock:
+            trades = list(self.store.trades.get(mint) or []); meta0 = dict(self.store.meta.get(mint) or {}); created_t = self.store.created.get(mint)
+        creator = meta0.get('creator')
+        creators = self.store.creators()
+        creator_24h = max(0, len(creators.get(creator, [])) - 1) if creator else 0
+        try:
+            hist = self.store.creator_db.history(creator, created_t or now, exclude=mint) if creator else None
+        except Exception:
+            hist = None
+        base = {'mint': mint, 'symbol': meta0.get('symbol'), 'name': meta0.get('name'), 'created_t': created_t, 'evaluated_t': now}
+
+        safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist)
+        if not safe['passed']:      # cheap, no network: don't spend X / Claude calls on it
+            self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe}})
+            return None
+
+        if mint not in self.meta_cache:
+            self.meta_cache[mint] = await fetch_metadata(self.c, meta0.get('uri', ''), cfg.ipfs_gateway)
+            if len(self.meta_cache) > 5000:
+                for k in list(self.meta_cache)[:1000]:
+                    self.meta_cache.pop(k, None)
+        meta = self.meta_cache[mint]
+        link = (meta or {}).get('x')
+        if cfg.require_x_link and not link:
+            self.db.add_eval({**base, 'status': 'no_x_link', 'safety_passed': True, 'data': {'safety': safe, 'meta': meta}})
+            return None
+
+        if cfg.check_mint_authorities:
+            safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, mint=await safety_mod.mint_check(self.c, cfg.rpc_url, mint))
+            if not safe['passed']:
+                self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe, 'meta': meta}})
+                return None
+
+        if not self._claude_budget_ok(now):
+            log.warning('Claude hourly budget reached; %s waits', mint); return None
+        x, mentions = await asyncio.gather(self.x.read(link), self.x.mentions(mint, base['symbol'] or ''))
+        eng = engagement(x, mentions, now)
+        imgs = []
+        for url in ([(meta or {}).get('image')] + ((x or {}).get('images') or []))[:3]:
+            img = await fetch_image(self.c, url) if url else None
+            if img:
+                imgs.append(img)
+        ctx = build_context(base, meta, x, self.copies(base['name'], base['symbol']))
+        self.claude_calls.append(now)
+        read = await self.judge.judge(ctx, imgs[:2])
+        if read is None:
+            self.db.add_eval({**base, 'status': 'judge_failed', 'safety_passed': True, 'data': {'safety': safe, 'meta': meta, 'x': x}})
+            return None
+        nar = read.model_dump()
+        score = combine(nar['story_score'], eng['score'], nar, cfg)
+        tier = tier_for(score)
+        row = {**base, 'status': 'rated', 'tier': tier, 'score': score, 'story_score': nar['story_score'], 'engagement_score': eng['score'],
+               'safety_passed': True, 'data': {'narrative': nar, 'engagement': eng, 'x': x, 'mentions': mentions, 'meta': meta,
+                                               'safety': safe, 'copies': ctx['same_name_tokens_last_24h']}}
+        row['id'] = self.db.add_eval(row)
+        _n, _t, alerted_tiers = self.db.history(mint)
+        upgrade = all(ORDER.index(tier) < ORDER.index(a) for a in alerted_tiers)   # first alert, or a better tier than before
+        if at_least(tier, cfg.alert_min_tier) and upgrade:
+            res = await self.notify.alert(row); self.db.set_alerted(row['id']); row['alerted'] = True
+            log.info('ALERT %s $%s %s %.0f -> %s', tier, base['symbol'], mint, score, res)
+        else:
+            log.info('rated %s $%s %.0f', tier, base['symbol'], score)
+        return row
+
+    async def _guarded(self, mint):
+        async with self.sem:
+            try:
+                await self.evaluate(mint)
+            except Exception:
+                log.exception('evaluation of %s failed', mint)
+            finally:
+                self.busy.discard(mint)
+
+    # ---------- outcomes ----------
+    def update_outcomes(self, now):
+        """For each rated token: market cap when rated, peak and current market cap during the next hour (from the recorder)."""
+        for ev in self.db.open_outcomes(now - OUTCOME_WINDOW_S - 3600):
+            with self.store.lock:
+                L = list(self.store.trades.get(ev['mint']) or [])
+            if not L:
+                continue
+            t0 = ev['evaluated_t']; before = [x for x in L if x['t'] <= t0]; after = [x for x in L if t0 < x['t'] <= t0 + OUTCOME_WINDOW_S]
+            if not before:
+                continue
+            mc0 = before[-1]['price'] * SUPPLY
+            peak = max([mc0] + [x['price'] * SUPPLY for x in after]); last = after[-1]['price'] * SUPPLY if after else mc0
+            trough = min([mc0] + [x['price'] * SUPPLY for x in after])
+            self.db.set_outcome(ev['id'], {'mc_at_rating_sol': round(mc0, 1), 'peak_mc_1h_sol': round(peak, 1), 'mc_now_sol': round(last, 1),
+                                           'peak_x': round(peak / mc0, 2), 'now_x': round(last / mc0, 2), 'trough_x': round(trough / mc0, 2),
+                                           'minutes': round(min(now - t0, OUTCOME_WINDOW_S) / 60, 1), 'final': now - t0 >= OUTCOME_WINDOW_S})
+
+    # ---------- loop ----------
+    async def run(self):
+        last_outcomes = 0.0
+        while True:
+            try:
+                now = time.time()
+                self._ingest_names(now)
+                for m in self.candidates(now):
+                    self.busy.add(m); asyncio.create_task(self._guarded(m))
+                if now - last_outcomes > 60:
+                    self.update_outcomes(now); last_outcomes = now
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception('scan failed')
+            await asyncio.sleep(self.cfg.scan_every_s)

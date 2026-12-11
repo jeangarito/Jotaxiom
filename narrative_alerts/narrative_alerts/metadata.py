@@ -1,0 +1,67 @@
+"""Token metadata (the pump.fun CreateEvent `uri`, usually IPFS) -> description, image and social links, and X link parsing."""
+import re
+import httpx
+
+_TWEET = re.compile(r'(?:https?://)?(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,20})/status(?:es)?/(\d{5,25})', re.I)
+_COMMUNITY = re.compile(r'(?:https?://)?(?:www\.)?(?:x|twitter)\.com/i/communities/(\d{5,25})', re.I)
+_PROFILE = re.compile(r'(?:https?://)?(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,20})/?(?:\?.*)?$', re.I)
+_RESERVED = {'i', 'home', 'search', 'explore', 'intent', 'share', 'hashtag', 'settings', 'messages', 'notifications'}
+
+
+def parse_x_link(url: str | None) -> dict | None:
+    """{'kind': 'tweet'|'profile'|'community', ...} or None if it is not an X link."""
+    if not url:
+        return None
+    u = url.strip()
+    m = _TWEET.search(u)
+    if m:
+        return {'kind': 'tweet', 'user': m.group(1), 'tweet_id': m.group(2), 'url': f'https://x.com/{m.group(1)}/status/{m.group(2)}'}
+    m = _COMMUNITY.search(u)
+    if m:
+        return {'kind': 'community', 'community_id': m.group(1), 'url': f'https://x.com/i/communities/{m.group(1)}'}
+    m = _PROFILE.search(u)
+    if m and m.group(1).lower() not in _RESERVED:
+        return {'kind': 'profile', 'user': m.group(1), 'url': f'https://x.com/{m.group(1)}'}
+    return None
+
+
+def gateway_url(uri: str, gateway: str) -> str:
+    """ipfs://CID or https://<any gateway>/ipfs/CID -> our gateway (public gateways are often slow or rate limited)."""
+    if uri.startswith('ipfs://'):
+        return gateway + uri[7:].lstrip('/')
+    m = re.search(r'/ipfs/([A-Za-z0-9]+.*)$', uri)
+    if m:
+        return gateway + m.group(1)
+    return uri
+
+
+def normalize(raw: dict) -> dict:
+    def s(k, n=400):
+        v = raw.get(k)
+        return v.strip()[:n] if isinstance(v, str) else ''
+    links = {'twitter': s('twitter'), 'telegram': s('telegram'), 'website': s('website')}
+    # Some launchers put the X link in "website" or in the description.
+    x = parse_x_link(links['twitter']) or parse_x_link(links['website'])
+    if not x:
+        for m in re.finditer(r'https?://\S+', s('description', 1000)):
+            x = parse_x_link(m.group(0).rstrip(').,'))
+            if x:
+                break
+    return {'description': s('description', 1000), 'image': s('image'), 'links': links, 'x': x}
+
+
+async def fetch_metadata(client: httpx.AsyncClient, uri: str, gateway: str) -> dict | None:
+    if not uri or not uri.startswith(('http', 'ipfs://')):
+        return None
+    for url in dict.fromkeys([gateway_url(uri, gateway), uri]):   # our gateway first, then the original
+        if not url.startswith('http'):
+            continue
+        try:
+            r = await client.get(url, timeout=8.0, follow_redirects=True)
+            if r.status_code == 200:
+                data = r.json()
+                if isinstance(data, dict):
+                    return normalize(data)
+        except (httpx.HTTPError, ValueError):
+            continue
+    return None

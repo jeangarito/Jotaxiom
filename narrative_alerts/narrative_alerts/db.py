@@ -1,0 +1,102 @@
+"""SQLite: evaluations (one row per token check), web push subscriptions, Telegram chats."""
+import json, sqlite3, threading, time
+
+
+class DB:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.lock = threading.Lock()
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS evals (id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT, symbol TEXT, name TEXT, created_t REAL,
+            evaluated_t REAL, status TEXT, tier TEXT, score REAL, story_score REAL, engagement_score REAL, safety_passed INTEGER,
+            alerted INTEGER DEFAULT 0, data TEXT, outcome TEXT);
+        CREATE INDEX IF NOT EXISTS evals_mint ON evals(mint, evaluated_t);
+        CREATE INDEX IF NOT EXISTS evals_t ON evals(evaluated_t);
+        CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, sub TEXT, min_tier TEXT, created_t REAL);
+        CREATE TABLE IF NOT EXISTS tg_chats (chat_id TEXT PRIMARY KEY, min_tier TEXT, created_t REAL);
+        CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+        ''')
+
+    def _q(self, sql, args=()):
+        with self.lock:
+            return self.db.execute(sql, args).fetchall()
+
+    # evaluations
+    def add_eval(self, row: dict) -> int:
+        with self.lock:
+            cur = self.db.execute('''INSERT INTO evals (mint, symbol, name, created_t, evaluated_t, status, tier, score, story_score,
+                engagement_score, safety_passed, alerted, data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                (row['mint'], row.get('symbol'), row.get('name'), row.get('created_t'), row['evaluated_t'], row['status'], row.get('tier'),
+                 row.get('score'), row.get('story_score'), row.get('engagement_score'), int(bool(row.get('safety_passed'))),
+                 int(bool(row.get('alerted'))), json.dumps(row.get('data') or {}, ensure_ascii=False)))
+            return cur.lastrowid
+
+    def set_alerted(self, eval_id):
+        self._q('UPDATE evals SET alerted = 1 WHERE id = ?', (eval_id,))
+
+    def set_outcome(self, eval_id, outcome):
+        self._q('UPDATE evals SET outcome = ? WHERE id = ?', (json.dumps(outcome), eval_id))
+
+    def history(self, mint):
+        """(count, last evaluated_t, best tier alerted) for a mint."""
+        r = self._q('SELECT COUNT(*), MAX(evaluated_t) FROM evals WHERE mint = ?', (mint,))[0]
+        a = self._q('SELECT tier FROM evals WHERE mint = ? AND alerted = 1', (mint,))
+        return r[0], r[1], [x[0] for x in a]
+
+    @staticmethod
+    def _row(r):
+        keys = ('id', 'mint', 'symbol', 'name', 'created_t', 'evaluated_t', 'status', 'tier', 'score', 'story_score',
+                'engagement_score', 'safety_passed', 'alerted', 'data', 'outcome')
+        d = dict(zip(keys, r)); d['data'] = json.loads(d['data'] or '{}'); d['outcome'] = json.loads(d['outcome']) if d['outcome'] else None
+        d['safety_passed'] = bool(d['safety_passed']); d['alerted'] = bool(d['alerted'])
+        return d
+
+    def feed(self, tiers=None, include_unsafe=False, limit=100, since=None):
+        sql, args = "SELECT * FROM evals WHERE status = 'rated'", []
+        if not include_unsafe:
+            sql += ' AND safety_passed = 1'
+        if tiers:
+            sql += f" AND tier IN ({','.join('?' * len(tiers))})"; args += list(tiers)
+        if since:
+            sql += ' AND evaluated_t > ?'; args.append(since)
+        # latest evaluation per mint only
+        sql += ' AND id IN (SELECT MAX(id) FROM evals GROUP BY mint) ORDER BY evaluated_t DESC LIMIT ?'; args.append(limit)
+        return [self._row(r) for r in self._q(sql, args)]
+
+    def token(self, mint):
+        return [self._row(r) for r in self._q('SELECT * FROM evals WHERE mint = ? ORDER BY evaluated_t DESC', (mint,))]
+
+    def open_outcomes(self, since):
+        return [self._row(r) for r in self._q("SELECT * FROM evals WHERE status = 'rated' AND evaluated_t > ? AND (outcome IS NULL OR outcome NOT LIKE '%\"final\": true%')", (since,))]
+
+    def stats(self, since):
+        rows = self._q("SELECT tier, safety_passed, alerted, outcome FROM evals WHERE status = 'rated' AND evaluated_t > ?", (since,))
+        counts = self._q('SELECT status, COUNT(*) FROM evals WHERE evaluated_t > ? GROUP BY status', (since,))
+        return rows, dict(counts)
+
+    # subscriptions
+    def add_push(self, endpoint, sub, min_tier):
+        self._q('INSERT OR REPLACE INTO push_subs VALUES (?,?,?,?)', (endpoint, json.dumps(sub), min_tier, time.time()))
+
+    def del_push(self, endpoint):
+        self._q('DELETE FROM push_subs WHERE endpoint = ?', (endpoint,))
+
+    def pushes(self):
+        return [(e, json.loads(s), t) for e, s, t in self._q('SELECT endpoint, sub, min_tier FROM push_subs')]
+
+    def add_chat(self, chat_id, min_tier):
+        self._q('INSERT OR REPLACE INTO tg_chats VALUES (?,?,?)', (str(chat_id), min_tier, time.time()))
+
+    def del_chat(self, chat_id):
+        self._q('DELETE FROM tg_chats WHERE chat_id = ?', (str(chat_id),))
+
+    def chats(self):
+        return self._q('SELECT chat_id, min_tier FROM tg_chats')
+
+    def get(self, k, default=None):
+        r = self._q('SELECT v FROM kv WHERE k = ?', (k,))
+        return r[0][0] if r else default
+
+    def put(self, k, v):
+        self._q('INSERT OR REPLACE INTO kv VALUES (?,?)', (k, str(v)))

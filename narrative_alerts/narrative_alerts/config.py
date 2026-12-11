@@ -1,0 +1,77 @@
+"""All settings come from environment variables (see .env.example). Secrets are never printed."""
+import os
+from dataclasses import dataclass, field
+
+
+def _f(name, default):
+    v = os.environ.get(name)
+    return float(v) if v not in (None, '') else default
+
+
+def _i(name, default):
+    return int(_f(name, default))
+
+
+def _b(name, default):
+    v = os.environ.get(name)
+    return default if v in (None, '') else v.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _s(name, default=''):
+    return os.environ.get(name, default) or default
+
+
+@dataclass
+class Config:
+    # data
+    ws_url: str = field(default_factory=lambda: _s('WS_URL', 'wss://api.mainnet-beta.solana.com'))
+    rpc_url: str = field(default_factory=lambda: _s('RPC_URL', 'https://api.mainnet-beta.solana.com'))
+    db_path: str = field(default_factory=lambda: _s('DB_PATH', 'narrative_alerts.sqlite'))
+    ipfs_gateway: str = field(default_factory=lambda: _s('IPFS_GATEWAY', 'https://ipfs.io/ipfs/'))
+
+    # which tokens get looked at (the cheap gate before any X / Claude call)
+    min_age_s: float = field(default_factory=lambda: _f('MIN_AGE_SEC', 90))
+    max_age_s: float = field(default_factory=lambda: _f('MAX_AGE_MIN', 45) * 60)
+    min_trades: int = field(default_factory=lambda: _i('MIN_TRADES', 40))
+    min_unique_buyers: int = field(default_factory=lambda: _i('MIN_UNIQUE_BUYERS', 20))
+    min_mc_sol: float = field(default_factory=lambda: _f('MIN_MC_SOL', 45))
+    require_x_link: bool = field(default_factory=lambda: _b('REQUIRE_X_LINK', True))
+    reeval_after_s: float = field(default_factory=lambda: _f('REEVAL_AFTER_MIN', 10) * 60)
+    max_evals_per_token: int = field(default_factory=lambda: _i('MAX_EVALS_PER_TOKEN', 2))
+    max_claude_calls_per_hour: int = field(default_factory=lambda: _i('MAX_CLAUDE_CALLS_PER_HOUR', 120))
+    scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
+
+    # anti-rug / anti-scam / fake volume (hard fails block the alert)
+    max_top10_pct: float = field(default_factory=lambda: _f('MAX_TOP10_PCT', 35))
+    max_dev_hold_pct: float = field(default_factory=lambda: _f('MAX_DEV_HOLD_PCT', 10))
+    max_bundle_pct: float = field(default_factory=lambda: _f('MAX_BUNDLE_PCT', 35))
+    max_creator_tokens_24h: int = field(default_factory=lambda: _i('MAX_CREATOR_TOKENS_24H', 3))
+    max_creator_dumps: int = field(default_factory=lambda: _i('MAX_CREATOR_DUMPS', 2))
+    max_top3_volume_share: float = field(default_factory=lambda: _f('MAX_TOP3_VOLUME_SHARE', 0.45))
+    max_roundtrip_volume_share: float = field(default_factory=lambda: _f('MAX_ROUNDTRIP_VOLUME_SHARE', 0.40))
+    min_buyers_per_trade: float = field(default_factory=lambda: _f('MIN_BUYERS_PER_TRADE', 0.20))
+    max_dust_trade_share: float = field(default_factory=lambda: _f('MAX_DUST_TRADE_SHARE', 0.50))
+    max_drawdown_pct: float = field(default_factory=lambda: _f('MAX_DRAWDOWN_PCT', 60))
+    check_mint_authorities: bool = field(default_factory=lambda: _b('CHECK_MINT_AUTHORITIES', True))
+
+    # narrative scoring
+    anthropic_model: str = field(default_factory=lambda: _s('ANTHROPIC_MODEL', 'claude-opus-5-5'))
+    anthropic_effort: str = field(default_factory=lambda: _s('ANTHROPIC_EFFORT', 'low'))
+    weight_story: float = field(default_factory=lambda: _f('WEIGHT_STORY', 0.6))      # Claude's read of the story
+    weight_engagement: float = field(default_factory=lambda: _f('WEIGHT_ENGAGEMENT', 0.4))  # views / likes / reposts / replies on X
+    x_bearer_token: str = field(default_factory=lambda: _s('X_BEARER_TOKEN'))           # optional: official X API, adds mention search
+    fxtwitter_base: str = field(default_factory=lambda: _s('FXTWITTER_BASE', 'https://api.fxtwitter.com'))
+
+    # alerts
+    alert_min_tier: str = field(default_factory=lambda: _s('ALERT_MIN_TIER', 'high'))
+    telegram_bot_token: str = field(default_factory=lambda: _s('TELEGRAM_BOT_TOKEN'))
+    telegram_chat_id: str = field(default_factory=lambda: _s('TELEGRAM_CHAT_ID'))      # optional: /start in the bot also subscribes a chat
+    telegram_commands: bool = field(default_factory=lambda: _b('TELEGRAM_COMMANDS', True))
+    vapid_public_key: str = field(default_factory=lambda: _s('VAPID_PUBLIC_KEY'))
+    vapid_private_key: str = field(default_factory=lambda: _s('VAPID_PRIVATE_KEY'))
+    vapid_subject: str = field(default_factory=lambda: _s('VAPID_SUBJECT', 'mailto:alerts@example.com'))
+    public_url: str = field(default_factory=lambda: _s('PUBLIC_URL', ''))             # e.g. https://narrative.5.222.6.238.sslip.io
+    admin_token: str = field(default_factory=lambda: _s('ADMIN_TOKEN'))               # optional: protects the web app and API
+
+    host: str = field(default_factory=lambda: _s('HOST', '127.0.0.1'))
+    port: int = field(default_factory=lambda: _i('PORT', 8090))

@@ -1,0 +1,109 @@
+"""Basic safety gate: rug risk, scam creator, fake volume. Computed from the token's own pump.fun trades (Jotaxiom recorder),
+the creator's track record, and the mint account. A hard fail blocks the alert whatever the narrative; warnings are shown."""
+from collections import Counter, defaultdict
+import httpx
+from launch_risk.features import features, SUPPLY
+
+DANGEROUS_EXTENSIONS = {'transferFeeConfig', 'permanentDelegate', 'nonTransferable', 'transferHook', 'defaultAccountState', 'pausableConfig'}
+
+
+def volume_quality(trades: list[dict]) -> dict:
+    """Signals of wash trading / bot volume over the given trades."""
+    vol = defaultdict(float); buys = Counter(); sells = Counter()
+    total = 0.0
+    for x in trades:
+        vol[x['wallet']] += x['sol']; total += x['sol']
+        (buys if x['side'] == 'buy' else sells)[x['wallet']] += 1
+    n = len(trades)
+    if not n or total <= 0:
+        return {'trades': n, 'volume_sol': 0.0}
+    top3 = sum(sorted(vol.values(), reverse=True)[:3])
+    loopers = {w for w in vol if buys[w] >= 2 and sells[w] >= 2}            # buy-sell-buy-sell from the same wallet
+    sizes = Counter(round(x['sol'], 4) for x in trades if x['sol'] >= 0.005)
+    repeated = sum(c for s, c in sizes.items() if c >= 5)
+    return {
+        'trades': n, 'volume_sol': round(total, 2), 'unique_wallets': len(vol), 'unique_buyers': len(buys),
+        'top3_volume_share': round(top3 / total, 3),
+        'roundtrip_volume_share': round(sum(vol[w] for w in loopers) / total, 3),
+        'buyers_per_trade': round(len(buys) / n, 3),
+        'dust_trade_share': round(sum(1 for x in trades if x['sol'] < 0.005) / n, 3),
+        'repeated_size_share': round(repeated / n, 3),
+    }
+
+
+async def mint_check(client: httpx.AsyncClient, rpc_url: str, mint: str) -> dict:
+    body = {'jsonrpc': '2.0', 'id': 1, 'method': 'getAccountInfo', 'params': [mint, {'encoding': 'jsonParsed', 'commitment': 'confirmed'}]}
+    try:
+        r = await client.post(rpc_url, json=body, timeout=6.0)
+        info = (((r.json().get('result') or {}).get('value') or {}).get('data') or {}).get('parsed', {}).get('info') or {}
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return {'ok': None}
+    if not info:
+        return {'ok': None}
+    exts = {e.get('extension') for e in info.get('extensions') or [] if isinstance(e, dict)}
+    return {'ok': True, 'mint_authority': info.get('mintAuthority'), 'freeze_authority': info.get('freezeAuthority'),
+            'dangerous_extensions': sorted(exts & DANGEROUS_EXTENSIONS)}
+
+
+def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=None, mint=None) -> dict:
+    fails, warns = [], []
+
+    def fail(code, detail): fails.append({'code': code, 'detail': detail})
+    def warn(code, detail): warns.append({'code': code, 'detail': detail})
+
+    f = features(trades, now, window=300.0, creator=creator) or {}
+    recent = [x for x in trades if x['t'] > now - 600]                      # fake-volume checks on the last 10 minutes
+    vq = volume_quality(recent)
+    bought = sum(x['tokens'] for x in trades if x['side'] == 'buy' and x['wallet'] == creator)
+    sold = sum(x['tokens'] for x in trades if x['side'] == 'sell' and x['wallet'] == creator)
+    dev_hold = max(0.0, 100 * (bought - sold) / SUPPLY) if creator else None
+
+    if f.get('top10_pct', 0) > cfg.max_top10_pct:
+        fail('top10_concentration', f"top 10 wallets hold {f['top10_pct']}% (max {cfg.max_top10_pct:g}%)")
+    if dev_hold is not None and dev_hold > cfg.max_dev_hold_pct:
+        fail('dev_holds_too_much', f'creator still holds {dev_hold:.1f}% (max {cfg.max_dev_hold_pct:g}%)')
+    if f.get('bundle_pct', 0) > cfg.max_bundle_pct:
+        fail('bundled_launch', f"{f['bundle_pct']}% bought by other wallets in the launch blocks (max {cfg.max_bundle_pct:g}%)")
+    elif (f.get('block0_pct_others') or 0) >= 15:
+        warn('sniped_block0', f"{f['block0_pct_others']}% sniped in block 0: such tokens survived 4-5x less often after migrating")
+    if f.get('from_peak_pct', 0) < -cfg.max_drawdown_pct:
+        fail('already_dumped', f"price is {f['from_peak_pct']}% from its peak")
+    if creator_tokens_24h > cfg.max_creator_tokens_24h:
+        fail('serial_launcher', f'creator launched {creator_tokens_24h} tokens in 24 h (max {cfg.max_creator_tokens_24h})')
+    h = creator_history or {}
+    if (h.get('creator_sold_90pct_in_20m') or 0) > cfg.max_creator_dumps:
+        fail('creator_dumps_history', f"creator dumped 90%+ within 20 min on {h['creator_sold_90pct_in_20m']} earlier tokens")
+    if f.get('dev_sold_frac') is not None and f['dev_sold_frac'] >= 0.9:
+        warn('dev_sold', 'the creator already sold 90%+ of their buy (common; community takeover possible)')
+    if (f.get('early_sellers_frac') or 0) >= 0.7:
+        warn('early_buyers_exiting', f"{round(100 * f['early_sellers_frac'])}% of the first 10 buyers already sold")
+
+    if vq.get('trades', 0) >= 20:
+        if vq['top3_volume_share'] > cfg.max_top3_volume_share:
+            fail('volume_from_few_wallets', f"3 wallets made {round(100 * vq['top3_volume_share'])}% of the last 10 min volume")
+        if vq['roundtrip_volume_share'] > cfg.max_roundtrip_volume_share:
+            fail('wash_trading', f"{round(100 * vq['roundtrip_volume_share'])}% of volume from wallets buying and selling back and forth")
+        if vq['buyers_per_trade'] < cfg.min_buyers_per_trade:
+            fail('few_real_buyers', f"only {vq['unique_buyers']} buyers for {vq['trades']} trades")
+        if vq['dust_trade_share'] > cfg.max_dust_trade_share:
+            fail('dust_trade_spam', f"{round(100 * vq['dust_trade_share'])}% of trades are under 0.005 SOL (bot spam)")
+        if vq['repeated_size_share'] > 0.35:
+            warn('repeated_trade_sizes', f"{round(100 * vq['repeated_size_share'])}% of trades repeat the exact same size (bots)")
+
+    if mint:
+        if mint.get('ok') is None:
+            warn('mint_check_unavailable', 'could not read the mint account')
+        else:
+            if mint.get('mint_authority'):
+                fail('mint_authority_active', 'the mint authority is not revoked: more tokens can be printed')
+            if mint.get('freeze_authority'):
+                fail('freeze_authority_active', 'the freeze authority is not revoked: wallets can be frozen')
+            if mint.get('dangerous_extensions'):
+                fail('dangerous_token_extensions', 'Token-2022 extensions: ' + ', '.join(mint['dangerous_extensions']))
+
+    metrics = {k: f.get(k) for k in ('age_s', 'mc_sol', 'n_trades', 'unique_buyers', 'top10_pct', 'bundle_pct', 'block0_pct_others',
+                                     'dev_buy_pct', 'dev_sold_frac', 'from_peak_pct', 'early_sellers_frac')}
+    metrics['dev_hold_pct'] = None if dev_hold is None else round(dev_hold, 2)
+    metrics['creator_tokens_24h'] = creator_tokens_24h
+    metrics['volume_10m'] = vq
+    return {'passed': not fails, 'fails': fails, 'warnings': warns, 'metrics': metrics}

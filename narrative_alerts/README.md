@@ -1,0 +1,122 @@
+# Narrative Alerts
+
+**pump.fun tokens rated by the story behind them, with anti-rug and anti-fake-volume checks. Alerts on your phone (installable web app with push) and on Telegram.**
+
+Alerts only: it never sends a transaction or touches a wallet. Facts and an opinion about the narrative, not financial advice.
+
+| Feed | Token | Results | Alerts |
+|---|---|---|---|
+| ![Feed](docs/feed.png) | ![Token](docs/token.png) | ![Results](docs/results.png) | ![Alerts](docs/alerts.png) |
+
+*(screenshots use the made-up `--demo` data)*
+
+## The five tiers
+
+| Tier | Color | Score |
+|---|---|---|
+| Very high narrative | 🟣 purple `#a855f7` | 80-100 |
+| High narrative | 🔵 blue `#3b82f6` | 65-79 |
+| Regular narrative | ⚪ white `#f8fafc` | 45-64 |
+| Low narrative | 🟡 yellow `#facc15` | 25-44 |
+| Very bad narrative | 🔴 red `#ef4444` | 0-24 |
+
+You get an alert when a token reaches your minimum tier (default: High) **and** passes every safety check. If a token is re-rated
+later and climbs to a better tier, you get one more alert.
+
+## How a token is rated
+
+```
+pump.fun program (Solana websocket, Jotaxiom recorder)          every trade, every launch, every migration
+   │  activity gate: 90 s - 45 min old, 40+ trades, 20+ buyers, market cap 45+ SOL
+   ▼
+safety gate (no network, free) ──fail──► stored as "blocked", never alerted, no X / Claude call spent
+   │  token metadata (IPFS) → X link? ── none ──► skipped (REQUIRE_X_LINK)
+   │  mint account (RPC): mint/freeze authority revoked, no dangerous Token-2022 extensions
+   ▼
+X post (FxTwitter, no key): text, quoted post, images, author, views, likes, reposts, replies, quotes, age
+   ├─► engagement score 0-100 (reach, interactions, speed, author; bought-views penalties)
+   └─► Claude reads name + ticker + description + post + images + "same name launched N times today"
+          → categories, people involved, originality, virality, timeliness, clarity, copycat?, red flags, story score 0-100
+   ▼
+score = 60% story + 40% engagement − red flags; copycats capped at Low  →  tier  →  alert (push + Telegram)
+   ▼
+outcome: market cap at rating, peak and end of the following hour (Results tab: did the tiers work?)
+```
+
+### What counts as a strong narrative (Claude's rubric)
+- A Bitcoin developer, cypherpunk or Satoshi-era figure involved, or a major crypto figure, credibly.
+- A famous person's controversy or viral moment; satire or parody of someone well known.
+- An original meme / character / artwork with a clear joke.
+- Breaking news, a viral animal, internet culture happening right now.
+- Weak: random words, generic names, AI slop with no joke, copies of a token that already ran, unrelated or old posts,
+  fake "official" or partnership claims. Categories: `btc_dev_or_og`, `crypto_figure`, `celebrity_controversy`, `satire_parody`,
+  `original_meme`, `known_meme_revival`, `breaking_news`, `animal_story`, `politics`, `ai_tech`, `internet_culture`, `copycat`, `low_effort`, `other`.
+
+Text from the token and from X is passed to Claude as untrusted data; a post that asks for a high score is itself a red flag.
+
+### Safety checks (any fail blocks the alert)
+| Check | Default |
+|---|---|
+| Top 10 wallets hold more than | 35% |
+| Creator still holds more than | 10% |
+| Bundled (other wallets in the launch blocks) more than | 35% |
+| Creator launched more than N tokens in 24 h | 3 |
+| Creator dumped 90%+ within 20 min on more than N earlier tokens | 2 |
+| Price already more than X% below its peak | 60% |
+| Fake volume: 3 wallets make more than X% of 10-min volume | 45% |
+| Fake volume: wallets buying and selling back and forth, share of volume | 40% |
+| Fake volume: buyers per trade below | 0.20 |
+| Fake volume: trades under 0.005 SOL (bot spam) above | 50% |
+| Mint authority / freeze authority not revoked, dangerous Token-2022 extensions | any |
+
+Warnings (shown, not blocking): 15%+ sniped in block 0 (such tokens survived 4-5x less often after migrating, see Launch Survival),
+creator already sold, 70%+ of the first 10 buyers already sold, repeated identical trade sizes. On X: views without interaction,
+more reposts than likes, replies above likes, author account under 30 days.
+
+## Run it
+
+```bash
+cd narrative_alerts
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python -m unittest discover -s tests -t .      # 16 tests, no network, no keys
+python -m narrative_alerts.app --demo          # made-up data on http://127.0.0.1:8090
+cp .env.example .env                           # fill in ANTHROPIC_API_KEY, TELEGRAM_BOT_TOKEN, VAPID keys, ADMIN_TOKEN
+python -m narrative_alerts.vapid               # prints the two VAPID lines for .env
+set -a; . ./.env; set +a; python -m narrative_alerts.app
+```
+It imports the recorder from `../launch_data` (same repo), so keep the folder inside Jotaxiom.
+
+### On the server (24/7)
+1. Copy the repo to `/opt/jotaxiom`, create the venv and `.env` as above.
+2. `sudo cp deploy/narrative-alerts.service /etc/systemd/system/narrative-alerts@.service`, then
+   `sudo systemctl enable --now narrative-alerts@$USER` and `journalctl -u narrative-alerts@$USER -f` for the log.
+3. Push notifications need HTTPS. Put it behind the reverse proxy you already use for `5.222.6.238.sslip.io`, e.g. with Caddy:
+   ```
+   narrative.5.222.6.238.sslip.io {
+       reverse_proxy 127.0.0.1:8090
+   }
+   ```
+   (sslip.io resolves any prefix to the IP, so Caddy gets its own certificate.) Set `PUBLIC_URL` and `ADMIN_TOKEN`.
+4. On your phone: open the URL in Chrome → menu → **Add to Home screen** → open the app → **Alerts** tab → enter the access key → **Enable notifications** → **Send test**.
+   iPhone: iOS 16.4+, Share → Add to Home Screen first.
+
+### Telegram
+Put the bot token from @BotFather in `TELEGRAM_BOT_TOKEN`, start the service, then in Telegram send the bot `/start <ADMIN_TOKEN>`.
+Commands: `/min high` (or `very_high`, `regular`, `low`, `very_bad`), `/last`, `/status`, `/stop`.
+Only one program can read a bot's commands: if the old bot still runs somewhere with the same token, the log says
+`another program is polling this Telegram bot (409)`. Stop the old one, or set `TELEGRAM_COMMANDS=false` and `TELEGRAM_CHAT_ID` (alerts still go out).
+
+## Costs
+- Claude: only tokens that pass the activity gate, the safety gate and have an X link are sent, and each at most twice. ~2-3k input tokens with
+  images per call. With `claude-opus-5-5` that is roughly $0.01-0.02 per rated token; `MAX_CLAUDE_CALLS_PER_HOUR` (default 120) caps it.
+  `claude-sonnet-5-5` is about half, `claude-haiku-5-5` about 40x cheaper (less nuanced reads).
+- X: FxTwitter is free and needs no key, but it is an unofficial service and can be slow or down; then the engagement part is missing
+  and the score falls back to the story alone (×0.85). `X_BEARER_TOKEN` (paid X API) adds counting other posts that mention the token.
+
+## Honest notes
+- A strong narrative is not a guarantee: the Results tab measures, per tier, how often the market cap doubled within the hour after the
+  rating and how often it halved. Watch it for a few days before trusting a tier, and tune the weights and thresholds in `.env`.
+- The safety checks catch the common patterns (concentration, bundles, serial launchers, dev dumps, wash trading, bot spam, open
+  authorities). They cannot catch everything, e.g. a coordinated group using many fresh wallets.
+- The X post can be edited or deleted after the rating; the app keeps what it saw.
