@@ -4,7 +4,7 @@ import base64, json, logging
 from typing import Literal
 import anthropic
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 log = logging.getLogger('narrative')
 
@@ -27,17 +27,18 @@ Category = Literal[
 
 
 class NarrativeRead(BaseModel):
-    summary: str                    # one plain sentence: what this token is about
-    categories: list[Category]      # 1-3, most important first
-    people_mentioned: list[str]     # real people / accounts the story is about
-    originality: int                # 0-10
-    virality: int                   # 0-10: how likely people share it, laugh, argue about it
-    timeliness: int                 # 0-10: is it about something happening right now
-    clarity: int                    # 0-10: can you tell in 5 seconds what it is
-    is_copycat: bool
-    red_flags: list[str]            # e.g. 'impersonates a celebrity account', 'fake partnership claim', 'post unrelated to the token'
-    story_score: int                # 0-100 overall strength of the narrative (without engagement)
-    reasoning: str                  # 1-3 short sentences
+    summary: str = Field(description='One plain English sentence: what this token is about.')
+    categories: list[Category] = Field(description='1 to 3 categories, most important first.')
+    people_mentioned: list[str] = Field(description='Real people or accounts the story is about (empty if none).')
+    originality: int = Field(description='0-10. 0 = generic or copied, 10 = completely new idea.')
+    virality: int = Field(description='0-10. How likely people share it, laugh at it or argue about it.')
+    timeliness: int = Field(description='0-10. 10 = about something happening right now.')
+    clarity: int = Field(description='0-10. 10 = you understand the token in 5 seconds.')
+    is_copycat: bool = Field(description='True only if it copies a token that already exists or reuses the same post as other tokens.')
+    red_flags: list[str] = Field(description='Only serious problems: misleading or fake claims, impersonation, post unrelated to the token. '
+                                             'Do NOT list normal launch traits (small account, new token, few views, meme coin risk). Usually empty.')
+    story_score: int = Field(description='0-100 overall strength of the narrative, using the scale in the instructions. Not 0-10.')
+    reasoning: str = Field(description='1-3 short sentences explaining the score.')
 
 
 SYSTEM = """You rate the NARRATIVE of newly launched Solana memecoins (pump.fun) for an alert app. English only.
@@ -62,8 +63,10 @@ What makes it weak (score low):
 - The X link points to an unrelated or very old post, or to a famous account only to borrow credibility.
 - Claims of partnerships, airdrops or "official" status that are not backed by the post itself (also add a red flag).
 
-Scale for story_score: 85-100 exceptional and timely, likely to spread far; 65-84 strong; 45-64 decent but ordinary;
-25-44 weak; 0-24 no real narrative, copycat or misleading. Be strict: most launches are 20-50.
+Scale for story_score (0-100): 85-100 exceptional and timely, likely to spread far; 65-84 strong; 45-64 decent but ordinary;
+25-44 weak; 0-24 no real narrative or misleading. Be strict but calibrated: most launches land between 20 and 50, and a token riding a
+real story that is spreading right now (for example a viral animal or a celebrity moment) is at least 45 even if its own post is small.
+A copy of such a story is judged lower for originality, but say is_copycat only when it really copies another token or reuses its post.
 Judge only the story; do not reward or punish views/likes (they are measured elsewhere), but you may use them as a hint of
 whether the moment is real."""
 
