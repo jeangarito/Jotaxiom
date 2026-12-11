@@ -3,8 +3,15 @@ import os
 from dataclasses import dataclass, field
 
 
-def _f(name, default):
+def _get(name):
     v = os.environ.get(name)
+    if v is None:
+        return None
+    return v.split(' #', 1)[0].split('\t#', 1)[0].strip()   # systemd keeps inline comments as part of the value
+
+
+def _f(name, default):
+    v = _get(name)
     return float(v) if v not in (None, '') else default
 
 
@@ -13,12 +20,12 @@ def _i(name, default):
 
 
 def _b(name, default):
-    v = os.environ.get(name)
+    v = _get(name)
     return default if v in (None, '') else v.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
 def _s(name, default=''):
-    return os.environ.get(name, default) or default
+    return _get(name) or default
 
 
 @dataclass

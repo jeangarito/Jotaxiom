@@ -117,3 +117,15 @@ class LinkedSource(unittest.TestCase):
         dev['source_post'] = parse_fx_tweet(FX)
         e = engagement(dev, now=now)
         self.assertGreater(e['score'], own); self.assertIn('scored_from_linked_source_post', e['flags'])
+
+
+class EnvComments(unittest.TestCase):
+    def test_inline_comments_ignored(self):
+        import os
+        from narrative_alerts.config import Config
+        os.environ['ANTHROPIC_MODEL'] = 'claude-opus-5-5     # cheaper: sonnet'
+        os.environ['MIN_TRADES'] = '40 # comment'
+        try:
+            c = Config(); self.assertEqual((c.anthropic_model, c.min_trades), ('claude-opus-5-5', 40))
+        finally:
+            del os.environ['ANTHROPIC_MODEL'], os.environ['MIN_TRADES']
