@@ -104,7 +104,7 @@ class AppTest(unittest.TestCase):
         from narrative_alerts.demo import seed
         tmp = tempfile.mkdtemp(); db = DB(os.path.join(tmp, 'a.sqlite')); seed(db)
         c = TestClient(create_app(cfg(admin_token=''), db))
-        self.assertEqual(c.get('/').status_code, 200)
+        self.assertEqual(c.get('/').status_code, 200); self.assertEqual(c.head('/').status_code, 200)
         conf = c.get('/api/config').json(); self.assertEqual((conf['pump_link'], conf['pump_ref_code']), ('https://pump.fun/u/jotax5', 'jotax5'))
         self.assertEqual([t['key'] for t in conf['tiers']], ['very_high', 'high', 'regular', 'low', 'very_bad'])
         items = c.get('/api/feed').json()['items']; self.assertEqual(len(items), 6)

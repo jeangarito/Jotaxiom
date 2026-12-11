@@ -46,9 +46,9 @@ def create_app(cfg: Config, db: DB, notifier=None) -> FastAPI:
             async def f():
                 return FileResponse(os.path.join(STATIC, n), media_type=mt, headers={'Cache-Control': 'no-cache'})
             return f
-        app.get('/' if name == 'index.html' else f'/{name}', include_in_schema=False)(make())
+        app.api_route('/' if name == 'index.html' else f'/{name}', methods=['GET', 'HEAD'], include_in_schema=False)(make())
 
-    @app.get('/health')
+    @app.api_route('/health', methods=['GET', 'HEAD'])
     async def health():
         return {'ok': True}
 
