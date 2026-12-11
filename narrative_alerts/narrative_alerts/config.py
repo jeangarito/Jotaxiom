@@ -70,7 +70,7 @@ class Config:
     fxtwitter_base: str = field(default_factory=lambda: _s('FXTWITTER_BASE', 'https://api.fxtwitter.com'))
 
     # "See on pump" button: referral link. {mint} is replaced by the token address if present in the template.
-    pump_link: str = field(default_factory=lambda: _s('PUMP_LINK', 'https://pump.fun/u/jotax5'))
+    pump_link: str = field(default_factory=lambda: _s('PUMP_LINK', 'https://pump.fun/coin/{mint}'))
     pump_ref_code: str = field(default_factory=lambda: _s('PUMP_REF_CODE', 'jotax5'))
 
     # alerts

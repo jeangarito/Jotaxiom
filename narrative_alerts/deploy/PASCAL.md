@@ -39,7 +39,7 @@ Fill in `.env`:
 - `IPFS_GATEWAYS`: keep the default (ipfs.io stopped serving files; pump.mypinata.cloud first)
 - `WS_URL` / `RPC_URL` = the private Solana RPC the recorder already uses, if any (better than the public one)
 - `PUBLIC_URL=https://narrative.5.222.6.238.sslip.io`
-- leave `PUMP_LINK=https://pump.fun/u/jotax5` and `PUMP_REF_CODE=jotax5`
+- leave `PUMP_LINK=https://pump.fun/coin/{mint}` and `PUMP_REF_CODE=jotax5`
 
 ## 3. Retire the old bot (only after step 0 is reported and the owner agrees)
 ```bash

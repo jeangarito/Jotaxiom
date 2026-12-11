@@ -58,7 +58,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(e.candidates(time.time()), [])      # re-evaluated only after REEVAL_AFTER_MIN
         e.update_outcomes(time.time()); self.assertIsNotNone(self.db.token('MINT1')[0]['outcome'])
         txt = alert_text(row, cfg().pump_url('MINT1')); self.assertIn('$CLOWN', txt)
-        self.assertIn('href="https://pump.fun/u/jotax5"><b>See on pump</b>', txt); self.assertIn('jotax5 in the pump app', alert_text(row, 'u', 'jotax5'))
+        self.assertIn('href="https://pump.fun/coin/MINT1"><b>See on pump</b>', txt); self.assertIn('jotax5 in the pump app', alert_text(row, 'u', 'jotax5'))
         self.assertEqual(cfg(pump_link='https://pump.fun/coin/{mint}?ref=jotax5').pump_url('M'), 'https://pump.fun/coin/M?ref=jotax5')
 
     def test_weak_story_no_alert(self):
@@ -105,7 +105,7 @@ class AppTest(unittest.TestCase):
         tmp = tempfile.mkdtemp(); db = DB(os.path.join(tmp, 'a.sqlite')); seed(db)
         c = TestClient(create_app(cfg(admin_token=''), db))
         self.assertEqual(c.get('/').status_code, 200); self.assertEqual(c.head('/').status_code, 200)
-        conf = c.get('/api/config').json(); self.assertEqual((conf['pump_link'], conf['pump_ref_code']), ('https://pump.fun/u/jotax5', 'jotax5'))
+        conf = c.get('/api/config').json(); self.assertEqual((conf['pump_link'], conf['pump_ref_code']), ('https://pump.fun/coin/{mint}', 'jotax5'))
         self.assertEqual([t['key'] for t in conf['tiers']], ['very_high', 'high', 'regular', 'low', 'very_bad'])
         items = c.get('/api/feed').json()['items']; self.assertEqual(len(items), 6)
         self.assertEqual({i['tier'] for i in c.get('/api/feed?tier=very_high,high').json()['items']}, {'very_high', 'high'})

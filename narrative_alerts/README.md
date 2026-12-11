@@ -103,8 +103,8 @@ It imports the recorder from `../launch_data` (same repo), so keep the folder in
 
 ### "See on pump" button (referral)
 Every safe token shows a **See on pump** button (feed card, token page, Telegram alert, and as an action on the phone notification).
-It opens `PUMP_LINK` (default `https://pump.fun/u/jotax5`); the link itself is never printed. Put `{mint}` in `PUMP_LINK`
-(e.g. `https://pump.fun/coin/{mint}`) to open the coin itself. Unsafe tokens get no button.
+It opens the token's own page on pump (`PUMP_LINK`, default `https://pump.fun/coin/{mint}`, where `{mint}` becomes the token
+address); the link itself is never printed. Unsafe tokens get no button.
 
 What pump.fun's [Referral Program Terms](https://pump.fun/docs/referral-rewards) say, and how the app follows them:
 - A referral counts only if the new user **enters the code in the pump mobile app** within 24 h of first using it and **before the
