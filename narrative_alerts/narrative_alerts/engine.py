@@ -146,7 +146,8 @@ class Engine:
                 if m in self.store.created:
                     continue
                 self.store.created[m] = created
-                self.store.meta[m] = {**meta, 'creator': creator, 'adopted': True, 'launch_time_exact': exact}
+                self.store.meta[m] = {**meta, 'creator': creator, 'adopted': True, 'launch_time_exact': exact,
+                                      **({'mayhem': True} if m in (getattr(self.store, 'orphan_mayhem', None) or ()) else {})}
             log.info('adopted %s $%s (launch missed by the feed, %.0f min old)', m, meta['symbol'], (now - created) / 60)
         if len(self.adopt_tried) > 5000:
             for k in [k for k, t in self.adopt_tried.items() if t < now - 3600]:
@@ -176,7 +177,7 @@ class Engine:
             price = trades[-1]['price'] if trades else None
             curve_tokens = ((3.219e10 / price) ** 0.5 - 279_900_000) if price else None    # x*y=k of the pump.fun curve
             oc = await onchain.holders(self.c, cfg.rpc_url, mint, creator, curve_tokens)
-        safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, onchain=oc)
+        safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, onchain=oc, mayhem=bool(meta0.get('mayhem')))
         if not safe['passed']:      # cheap, no network: don't spend X / Claude calls on it
             self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe}})
             return None
@@ -193,7 +194,8 @@ class Engine:
             return None
 
         if cfg.check_mint_authorities:
-            safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, mint=await safety_mod.mint_check(self.c, cfg.rpc_url, mint), onchain=oc)
+            safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, mint=await safety_mod.mint_check(self.c, cfg.rpc_url, mint), onchain=oc,
+                                       mayhem=bool(meta0.get('mayhem')))
             if not safe['passed']:
                 self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe, 'meta': meta}})
                 return None

@@ -45,7 +45,7 @@ async def mint_check(client: httpx.AsyncClient, rpc_url: str, mint: str) -> dict
             'dangerous_extensions': sorted(exts & DANGEROUS_EXTENSIONS)}
 
 
-def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=None, mint=None, onchain=None) -> dict:
+def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=None, mint=None, onchain=None, mayhem=False) -> dict:
     """onchain: for a token whose launch we did not see ({'ok', 'top10_pct', 'dev_hold_pct'} from onchain.holders). Its first
     trades are missing, so holders come from the chain and the launch checks (bundle, snipers, dev sells) are skipped."""
     fails, warns = [], []
@@ -78,6 +78,8 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
         warn('sniped_block0', f"{f['block0_pct_others']}% sniped in block 0: such tokens survived 4-5x less often after migrating")
     if f.get('from_peak_pct', 0) < -cfg.max_drawdown_pct:
         fail('already_dumped', f"price is {f['from_peak_pct']}% from its peak")
+    if mayhem:
+        (fail if cfg.block_mayhem else warn)('mayhem_mode', "pump.fun mayhem mode: pump.fun's own agent buys and sells this coin, so part of the volume is artificial")
     if creator_tokens_24h > cfg.max_creator_tokens_24h:
         fail('serial_launcher', f'creator launched {creator_tokens_24h} tokens in 24 h (max {cfg.max_creator_tokens_24h})')
     h = creator_history or {}
@@ -115,5 +117,6 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
                                      'dev_buy_pct', 'dev_sold_frac', 'from_peak_pct', 'early_sellers_frac')}
     metrics['dev_hold_pct'] = None if dev_hold is None else round(dev_hold, 2)
     metrics['creator_tokens_24h'] = creator_tokens_24h
+    metrics['mayhem'] = bool(mayhem)
     metrics['volume_10m'] = vq
     return {'passed': not fails, 'fails': fails, 'warnings': warns, 'metrics': metrics}

@@ -30,6 +30,12 @@ def parse_trade(d):
          'ts': ts, 'vsol': vs / 1e9, 'vtok': vt / 1e6, 'rsol': rs / 1e9, 'rtok': rt / 1e6}
     if len(d) >= 201:     # newer layout: fee_recipient, fee_basis_points, fee, then the coin's creator
         r['creator'] = b58(d[169:201])
+    if len(d) >= 255:     # ... creator fees, volume tracking, ix_name (string), then mayhem_mode
+        try:
+            n = struct.unpack_from('<I', d, 250)[0]
+            if n <= 64 and len(d) > 254 + n: r['mayhem'] = bool(d[254 + n])
+        except struct.error:
+            pass
     return r
 
 
@@ -38,6 +44,8 @@ def parse_create(d):
     if len(d) < o + 96: return None
     r = {'name': name[:60], 'symbol': sym[:20], 'uri': uri[:300], 'mint': b58(d[o:o + 32]), 'curve': b58(d[o + 32:o + 64]), 'user': b58(d[o + 64:o + 96])}
     o += 96; r['creator'] = b58(d[o:o + 32]) if len(d) >= o + 32 else r['user']
+    # then timestamp (8), 4 reserves (32), token_program (32), is_mayhem_mode (pump.fun's own agent trades the coin)
+    if len(d) >= o + 32 + 72 + 1: r['mayhem'] = bool(d[o + 32 + 72])
     return r
 
 

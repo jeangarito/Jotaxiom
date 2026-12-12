@@ -26,6 +26,15 @@ class AdoptTest(unittest.TestCase):
         body += bytes(48) + b'\x07' * 32
         self.assertEqual(parse_trade(body)['creator'], b58(b'\x07' * 32))
 
+    def test_mayhem_flag(self):
+        body = bytes(32) + struct.pack('<QQ', 10**9, 10**6) + b'\x01' + bytes(32) + struct.pack('<q', 1) + struct.pack('<QQQQ', 1, 1, 1, 1)
+        body += bytes(48) + b'\x07' * 32 + bytes(49) + struct.pack('<I', 3) + b'buy' + b'\x01'
+        self.assertTrue(parse_trade(body)['mayhem'])
+        now = time.time(); tr = organic_trades(now - 300)
+        w = safety.evaluate(tr, now, 'DEV', cfg(), mayhem=True)
+        self.assertTrue(w['passed']); self.assertIn('mayhem_mode', [x['code'] for x in w['warnings']]); self.assertTrue(w['metrics']['mayhem'])
+        self.assertIn('mayhem_mode', [x['code'] for x in safety.evaluate(tr, now, 'DEV', cfg(block_mayhem=True), mayhem=True)['fails']])
+
     def test_holders_drops_curve_account_not_whales(self):
         curve_tokens = 600_000_000
         rpc = FakeRPC({'getTokenLargestAccounts': {'value': [{'uiAmount': curve_tokens + onchain.CURVE_RESERVED}, {'uiAmount': 250_000_000},

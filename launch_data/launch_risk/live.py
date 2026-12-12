@@ -14,6 +14,7 @@ class LiveStore:
         self.trades = collections.OrderedDict(); self.created = {}; self.migrated = {}; self.gaps = []; self.meta = {}
         self._creators = collections.defaultdict(list); self._seen = collections.OrderedDict()
         self.orphan_creator = {}   # creator from trade events, for tokens whose CreateEvent was missed (disconnection, restart)
+        self.orphan_mayhem = set()
         self.keep_s, self.max_tokens = keep_s, max_tokens; self.lock = threading.Lock(); self.last_msg = None
 
     def on_notification(self, msg, t_recv=None):
@@ -31,6 +32,7 @@ class LiveStore:
                 m = e['mint']
                 if kind == 'C':
                     self.created.setdefault(m, t); self.meta[m] = {k: e[k] for k in ('name', 'symbol', 'uri', 'creator')}
+                    if e.get('mayhem'): self.meta[m]['mayhem'] = True
                     self._creators[e['creator']].append((t, m)); self.trades.setdefault(m, [])
                     if m not in self.created or self.created[m] == t: self._pending.append((t, m))
                 elif kind == 'M':
@@ -38,6 +40,8 @@ class LiveStore:
                 elif kind == 'T' and e['vtok'] > 0 and e['vsol'] > 0:
                     L = self.trades.setdefault(m, [])
                     if m not in self.created and e.get('creator'): self.orphan_creator[m] = e['creator']
+                    if e.get('mayhem') and m in self.meta and not self.meta[m].get('mayhem'): self.meta[m]['mayhem'] = True
+                    if e.get('mayhem') and m not in self.created: self.orphan_mayhem.add(m)
                     L.append({'t': t, 'slot': slot, 'wallet': e['wallet'], 'side': e['side'], 'sol': e['sol'], 'tokens': e['tokens'],
                               'price': e['vsol'] / e['vtok'], 'sol_curve': abs(e['vsol'] - e['rsol'] - 30.0) < 1.0})
                 n += 1
@@ -66,7 +70,7 @@ class LiveStore:
         self.gaps = [g for g in self.gaps if g >= cut]
 
     def _drop(self, m):
-        self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None); self.orphan_creator.pop(m, None)
+        self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None); self.orphan_creator.pop(m, None); self.orphan_mayhem.discard(m)
 
     def creators(self):
         """Real creator from the CreateEvent (not the first buyer). Includes tokens already pruned (last 24 h kept as (t, mint))."""
