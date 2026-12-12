@@ -36,6 +36,13 @@ async def token_metadata(client, url, mint) -> dict | None:
     return None
 
 
+async def mint_decimals(client, url, mint) -> int | None:
+    v = ((await rpc(client, url, 'getAccountInfo', [mint, {'encoding': 'jsonParsed', 'commitment': 'confirmed'}])) or {}).get('value') or {}
+    info = ((v.get('data') or {}).get('parsed') or {}).get('info') if isinstance(v.get('data'), dict) else None
+    d = (info or {}).get('decimals')
+    return d if isinstance(d, int) and 0 <= d <= 18 else None
+
+
 async def first_seen_time(client, url, mint, max_pages=5) -> tuple[float | None, bool]:
     """(time of the oldest signature on the mint, exact?). Pages back up to max_pages x 1000 transactions: exact when it reaches
     the first one, otherwise the oldest found (the token is at least that old)."""

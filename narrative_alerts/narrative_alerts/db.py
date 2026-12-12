@@ -29,7 +29,8 @@ class DB:
                 engagement_score, safety_passed, alerted, data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (row['mint'], row.get('symbol'), row.get('name'), row.get('created_t'), row['evaluated_t'], row['status'], row.get('tier'),
                  row.get('score'), row.get('story_score'), row.get('engagement_score'), int(bool(row.get('safety_passed'))),
-                 int(bool(row.get('alerted'))), json.dumps({**(row.get('data') or {}), **({'sol_usd': row['sol_usd']} if row.get('sol_usd') else {})},
+                 int(bool(row.get('alerted'))), json.dumps({**(row.get('data') or {}), **({'sol_usd': row['sol_usd']} if row.get('sol_usd') else {}),
+                                                           **({'quote': row['quote']} if row.get('quote') else {})},
                                                            ensure_ascii=False)))
             return cur.lastrowid
 

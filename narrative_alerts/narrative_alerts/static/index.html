@@ -162,6 +162,11 @@ const PUMP_LOGO = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" strok
 function pumpUrl(mint) { const l = (S.cfg && S.cfg.pump_link) || 'https://pump.fun/coin/{mint}'; return l.replace('{mint}', mint); }
 function pumpBtn(mint, small) { return `<a class="pumpbtn${small ? ' small' : ''}" href="${esc(pumpUrl(mint))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${PUMP_LOGO}See on pump</a>`; }
 
+function quoteTag(q) {    // coin paired with USDC, a tokenized stock or another coin instead of SOL
+  if (!q || !q.mint) return '';
+  const sym = q.symbol || q.mint.slice(0, 4) + '…';
+  return `<span class="tag" title="Bought and sold with ${esc(q.name || sym)}, not SOL. Amounts are shown at its price.">💱 paired with ${esc(sym)}</span>`;
+}
 function tierPill(k) { const t = S.tiers[k]; return `<span class="pill" style="--c:${t.color}">${esc(t.label)}</span>`; }
 
 function card(ev) {
@@ -171,7 +176,7 @@ function card(ev) {
     <div class="row">${tierPill(ev.tier)}<span class="sym">$${esc(ev.symbol)}</span><span class="name">${esc(ev.name)}</span>
       <span class="score">${Math.round(ev.score)}<small>/100</small></span></div>
     <div class="summary">${esc(n.summary)}</div>
-    <div class="row" style="margin-bottom:8px">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}</div>
+    <div class="row" style="margin-bottom:8px">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}${quoteTag(d.quote)}</div>
     <div class="meta">
       ${x.kind === 'tweet' ? `<span>𝕏 <b>${fmt(x.views)}</b> views · <b>${fmt(x.likes)}</b> likes · <b>${fmt(x.reposts)}</b> reposts · <b>${fmt(x.replies)}</b> replies</span>` : ''}
       <span><b>${mcUsd(m.mc_sol, ev)}</b> MC</span>
@@ -265,7 +270,7 @@ async function renderToken(mint) {
   $('#view').innerHTML = `
     <div class="card" style="--c:${t.color};cursor:default">
       <div class="row">${rated ? tierPill(rated.tier) : `<span class="pill" style="--c:#64748b">${ev ? esc(STATUS[ev.status] || nice(ev.status)) : 'Not checked by the bot'}</span>`}
-        <span class="sym">$${esc(sym)}</span><span class="name">${esc(name)}</span>
+        <span class="sym">$${esc(sym)}</span><span class="name">${esc(name)}</span>${quoteTag(d.quote || seen.quote)}
         ${rated ? `<span class="score">${Math.round(rated.score)}<small>/100</small></span>` : ''}</div>
       ${n.summary ? `<div class="summary">${esc(n.summary)}</div>` : ''}
       ${rated ? `<div class="row">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}
@@ -339,7 +344,7 @@ async function renderHot(silent) {
   const row = (i, k) => `<div class="hot${i.safe ? '' : ' unsafe'}" onclick="location.hash='#/token/${i.mint}'">
       <div class="rank">${k + 1}</div>
       <div class="row" style="gap:8px"><span class="sym">$${esc(i.symbol)}</span><span class="name">${esc(i.name)}</span>
-        ${i.tier ? tierPill(i.tier) : '<span class="tag">not rated</span>'}</div>
+        ${i.tier ? tierPill(i.tier) : '<span class="tag">not rated</span>'}${quoteTag(i.quote)}</div>
       <div class="net">+${p ? usd(i.net_buy_sol * p) : i.net_buy_sol + ' SOL'}<div class="note" style="font-weight:400;font-size:11px">net bought ${win} min</div></div>
       <div class="sub"><span><b>${mcUsd(i.mc_sol)}</b> MC</span><span>${pct(i.change_pct)} ${win}m</span>
         <span><b>${i.buyers}</b> buyers · ${i.buys} buys / ${i.sells} sells</span>

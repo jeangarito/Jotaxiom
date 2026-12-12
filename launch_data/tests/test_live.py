@@ -19,6 +19,23 @@ def trade_ev(user, buy, sol, tok, vs, vt, rs):
            struct.pack('<QQQQ', int(vs * 1e9), int(vt * 1e6), int(rs * 1e9), int((vt - 279_900_000) * 1e6))
 
 
+QUOTE = K(9)   # a token the coin is paired with instead of SOL (USDC, a tokenized stock...)
+
+
+def trade_v3(user, buy, tok, q_raw, vq_raw, vt, quote=QUOTE, shareholders=1):
+    """TradeEvent as pump.fun emits it today: SOL fields 0 for a quote-paired coin, the quote at the end."""
+    d = MINT + struct.pack('<QQ', 0, int(tok * 1e6)) + bytes([1 if buy else 0]) + user + struct.pack('<q', 0) + \
+        struct.pack('<QQQQ', 0, int(vt * 1e6), 0, int((vt - 279_900_000) * 1e6))
+    d += K(7) + struct.pack('<QQ', 95, 1) + DEV + struct.pack('<QQ', 30, 1) + b'\x01' + struct.pack('<QQQq', 0, 0, 0, 0) + s('buy_v3') + b'\x00'
+    d += struct.pack('<QQQQ', 0, 0, 5000, 2) + struct.pack('<I', shareholders) + (K(8) + struct.pack('<H', 10000)) * shareholders
+    d += quote + struct.pack('<QQQ', q_raw, vq_raw, vq_raw - 20_000_000) + struct.pack('<QQQQQ', 0, 0, 0, 0, 0)
+    return D_TRADE + d
+
+
+def create_v2(quote=QUOTE):
+    return create_ev() + struct.pack('<q', 0) + struct.pack('<QQQQ', 1, 1, 1, 1) + K(6) + b'\x00\x00' + quote + struct.pack('<QQ?B', 1, 0, False, 0)
+
+
 def note(sig, slot, *evs, err=None):
     return {'method': 'logsNotification', 'params': {'context': {'slot': slot}, 'result': {'context': {'slot': slot}, 'value': {
         'signature': sig, 'err': err, 'logs': ['Program log: x'] + ['Program data: ' + base64.b64encode(e).decode() for e in evs]}}}}
@@ -97,6 +114,34 @@ class T(unittest.TestCase):
             st.trades[f'm{i}'] = []; st.created[f'm{i}'] = 1000.0 + i
         st._prune(1000.0 + 50); self.assertEqual(len(st.trades), 5)
         st._prune(1200.0); self.assertEqual(len(st.trades), 0)
+
+    def test_quote_paired_coin(self):
+        """A coin paired with another token: its trades are kept, unpriced until the quote's price is known, then in SOL."""
+        ev = dict(events_from_logs(['Program data: ' + base64.b64encode(trade_v3(B1, True, 1_000_000, 50_000, 24_000_000, 900_000_000)).decode()]))['T']
+        self.assertEqual((ev['quote_mint'], ev['quote_raw'], ev['vquote_raw'], ev['side']), (b58(QUOTE), 50_000, 24_000_000, 'buy'))
+        c = dict(events_from_logs(['Program data: ' + base64.b64encode(create_v2()).decode()]))['C']
+        self.assertEqual(c['quote_mint'], b58(QUOTE))
+        # SOL-paired coins say wrapped SOL (or nothing): no quote
+        wsol = __import__('launch_risk.events', fromlist=['x']).WSOL
+        from launch_risk.events import b58 as _b
+        ALF = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+        raw = (lambda n: n.to_bytes(32, 'big'))(sum(ALF.index(ch) * 58 ** i for i, ch in enumerate(reversed(wsol))))
+        self.assertEqual(_b(raw), wsol)
+        self.assertNotIn('quote_mint', dict(events_from_logs(['Program data: ' + base64.b64encode(trade_v3(B1, True, 1, 1, 24_000_000, 9e8, quote=raw)).decode()]))['T'])
+
+        st = LiveStore(); m = b58(MINT)
+        st.on_notification(note('c', 1, create_v2()), t_recv=1000.0)
+        st.on_notification(note('a', 2, trade_v3(B1, True, 1_000_000, 50_000, 24_000_000, 900_000_000, shareholders=0)), t_recv=1001.0)
+        st.on_notification(note('b', 3, trade_v3(B2, True, 2_000_000, 100_000, 24_100_000, 898_000_000)), t_recv=1002.0)
+        self.assertEqual(st.meta[m]['quote'], b58(QUOTE)); self.assertIn(b58(QUOTE), st.quote_seen)
+        L = st.trades[m]; self.assertEqual(len(L), 2); self.assertFalse(any(x['sol_curve'] for x in L)); self.assertEqual(L[0]['sol'], 0.0)
+        st.set_quote(b58(QUOTE), 'SPCX', 6, 2.5)               # 1 SPCX = 2.5 SOL
+        self.assertTrue(all(x['sol_curve'] for x in L))
+        self.assertAlmostEqual(L[0]['sol'], 0.05 * 2.5); self.assertAlmostEqual(L[0]['price'], 24.0 / 900_000_000 * 2.5)
+        st.on_notification(note('d', 4, trade_v3(B1, False, 500_000, 20_000, 24_080_000, 898_500_000)), t_recv=1003.0)
+        self.assertTrue(L[-1]['sol_curve']); self.assertAlmostEqual(L[-1]['sol'], 0.02 * 2.5); self.assertEqual(L[-1]['side'], 'sell')
+        self.assertEqual(st.quote_of(m)[1]['symbol'], 'SPCX')
+        self.assertEqual(st.quote_of('nothing'), (None, None))
 
     def test_garbage_logs(self):
         self.assertEqual(events_from_logs(['Program data: !!!', 'Program data: ' + base64.b64encode(b'short').decode(), None and 'x']), [])

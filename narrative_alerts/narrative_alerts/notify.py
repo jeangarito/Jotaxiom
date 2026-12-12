@@ -18,6 +18,9 @@ def alert_text(ev: dict, pump_url: str | None = None, ref_code: str = '') -> str
     if x.get('kind') == 'tweet':
         lines.append(f"𝕏 @{e((x.get('author') or {}).get('handle') or '')}: {fmt(x.get('views'))} views · {fmt(x.get('likes'))} likes · "
                      f"{fmt(x.get('reposts'))} reposts · {fmt(x.get('replies'))} replies")
+    q = ev.get('quote') or d.get('quote')
+    if q:
+        lines.append(f"💱 Paired with {e(q.get('symbol') or 'a token')}{' (' + e(q['name']) + ')' if q.get('name') and q['name'] != q.get('symbol') else ''}, not SOL")
     lines.append(f"MC {mc_text(m.get('mc_sol'), ev.get('sol_usd') or d.get('sol_usd'))} · top10 {m.get('top10_pct')}% · {m.get('unique_buyers')} buyers · age {int((m.get('age_s') or 0) // 60)} min")
     w = [x_['code'].replace('_', ' ') for x_ in (d.get('safety') or {}).get('warnings', [])]
     if w:

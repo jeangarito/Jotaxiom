@@ -82,6 +82,15 @@ hidden by default. Each row shows its narrative tier when it has been rated. Set
 
 ![Hot board](docs/hot.png)
 
+## Coins not paired with SOL (💱)
+
+pump.fun coins can be paired with USDC, a tokenized stock (SPCX, AMZNx, GLDx...), wrapped BTC or another pump.fun coin instead
+of SOL; in a live check about 15% of new launches were. Their trades come in that token, so the bot reads the quote token and
+amount from each trade, converts it to SOL at the quote's price (DexScreener, refreshed every 30 s in one batched call; USDC/USDT
+at $1; a fresh pump.fun coin used as quote at its price on its own curve) and then treats the coin like any other: same safety
+checks, rating, alerts and Hot board. Cards, alerts and the token page show "💱 paired with ...". Until a quote's price is known,
+its coins' trades are kept and the token page says it is waiting for that price.
+
 ## Look up any token (🔍)
 
 Tap the magnifier and paste a token address, a pump.fun link or a ticker. The token page shows:

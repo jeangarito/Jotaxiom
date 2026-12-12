@@ -29,6 +29,7 @@ def combine(story: float, eng: float | None, narrative: dict, cfg) -> float:
 
 class Engine:
     def __init__(self, cfg, store, db, client, xsource, judge, notifier, market=None):
+        self.quote_dec_tried = {}
         self.cfg, self.store, self.db, self.c, self.x, self.judge, self.notify = cfg, store, db, client, xsource, judge, notifier
         self.market = market        # SOL/USD, kept with each check so market caps can be shown in dollars
         self.meta_cache: dict[str, dict | None] = {}
@@ -168,6 +169,9 @@ class Engine:
         except Exception:
             hist = None
         base = {'mint': mint, 'symbol': meta0.get('symbol'), 'name': meta0.get('name'), 'created_t': created_t, 'evaluated_t': now}
+        q, qinfo = self.store.quote_of(mint) if hasattr(self.store, 'quote_of') else (None, None)
+        if q:
+            base['quote'] = {'mint': q, 'symbol': qinfo.get('symbol'), 'name': qinfo.get('name')}
         if self.market:
             try:
                 base['sol_usd'] = await self.market.sol_usd()
@@ -177,7 +181,9 @@ class Engine:
         oc = None
         if meta0.get('adopted'):    # first trades missing: real holders from the chain
             price = trades[-1]['price'] if trades else None
-            curve_tokens = ((3.219e10 / price) ** 0.5 - 279_900_000) if price else None    # x*y=k of the pump.fun curve
+            curve_tokens = trades[-1].get('rtok') if trades else None       # quote-paired trades carry the curve's tokens
+            if curve_tokens is None:
+                curve_tokens = ((3.219e10 / price) ** 0.5 - 279_900_000) if price else None    # x*y=k of the pump.fun SOL curve
             oc = await onchain.holders(self.c, cfg.rpc_url, mint, creator, curve_tokens)
         safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, onchain=oc, mayhem=bool(meta0.get('mayhem')))
         if not safe['passed']:      # cheap, no network: don't spend X / Claude calls on it
@@ -252,6 +258,45 @@ class Engine:
             log.info('rated %s $%s %.0f', tier, base['symbol'], score)
         return row
 
+    # ---------- coins paired with USDC, a tokenized stock or another coin instead of SOL ----------
+    async def refresh_quotes(self, now):
+        """Keeps the SOL price of every quote token in use, so those coins' trades count in SOL like the rest."""
+        if not self.market or not hasattr(self.store, 'set_quote'):
+            return
+        with self.store.lock:
+            seen = list(self.store.quote_seen)
+        if not seen:
+            return
+        sol = await self.market.sol_usd()
+        prices = await self.market.quotes_usd(seen[-300:])
+        for q in seen[-300:]:
+            info = self.store.quotes.get(q) or {}
+            dec = info.get('decimals')
+            if dec is None:
+                if self.quote_dec_tried.get(q, 0) > now - 300:
+                    continue
+                self.quote_dec_tried[q] = now
+                dec = await onchain.mint_decimals(self.c, self.cfg.rpc_url, q)     # once per quote token
+                if dec is None:
+                    continue
+            usd, symbol, name = prices.get(q) or (None, None, None)
+            if not usd and sol:      # a fresh pump.fun coin used as quote, unknown to DexScreener: its price on its own curve
+                with self.store.lock:
+                    Lq = self.store.trades.get(q) or []; mq = self.store.meta.get(q) or {}
+                    if Lq and Lq[-1]['price'] > 0 and Lq[-1].get('sol_curve', True) and not Lq[-1].get('q'):
+                        usd, symbol, name = Lq[-1]['price'] * sol, mq.get('symbol'), mq.get('name')
+            if usd and sol:
+                self.store.set_quote(q, symbol or info.get('symbol'), dec, usd / sol, name or info.get('name'))
+            elif not info:
+                self.store.set_quote(q, symbol, dec, None, name)        # price not found yet: its coins' trades wait unpriced
+                log.info('no price yet for quote token %s', q)
+
+    async def _quotes_guarded(self, now):
+        try:
+            await self.refresh_quotes(now)
+        except Exception:
+            log.exception('quote prices failed')
+
     async def _adopt_guarded(self, now):
         try:
             await self.adopt_orphans(now)
@@ -287,7 +332,7 @@ class Engine:
 
     # ---------- loop ----------
     async def run(self):
-        last_outcomes = last_adopt = last_hot = 0.0
+        last_outcomes = last_adopt = last_hot = last_quotes = 0.0
         while True:
             try:
                 now = time.time()
@@ -300,6 +345,8 @@ class Engine:
                         self.hot.update(now)
                     except Exception:
                         log.exception('hot board update failed')
+                if now - last_quotes >= 30:
+                    last_quotes = now; asyncio.create_task(self._quotes_guarded(now))
                 if now - last_adopt > 30:
                     last_adopt = now; asyncio.create_task(self._adopt_guarded(now))
                 if now - last_outcomes > 60:

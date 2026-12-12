@@ -66,11 +66,14 @@ class HotBoard:
                                        mayhem=bool(meta.get('mayhem')))
             members[m] = self.members.get(m, now)
             ev = tiers.get(m) or {}
+            q = meta.get('quote') or L[-1].get('q')
+            qi = (getattr(self.store, 'quotes', {}) or {}).get(q) or {} if q else {}
             items.append({'mint': m, 'symbol': meta.get('symbol'), 'name': meta.get('name'), 'created_t': created,
                           'age_s': round(now - created) if created else None, 'on_board_s': round(now - members[m]), **a,
                           'safe': safe['passed'], 'fails': [f['detail'] for f in safe['fails']][:2],
                           'warnings': [w['code'] for w in safe['warnings']], 'adopted': bool(meta.get('adopted')),
-                          'tier': ev.get('tier'), 'score': ev.get('score')})
+                          'tier': ev.get('tier'), 'score': ev.get('score'),
+                          'quote': {'mint': q, 'symbol': qi.get('symbol'), 'name': qi.get('name')} if q else None})
         self.members, self.items, self.updated_t = members, items, now
         return items
 

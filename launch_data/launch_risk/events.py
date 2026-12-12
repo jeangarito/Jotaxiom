@@ -3,6 +3,8 @@ parsed 35M+ trades with it. Standard library only."""
 import base64, hashlib, struct
 
 PUMP_PROGRAM = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'
+WSOL = 'So11111111111111111111111111111111111111112'
+SOL_QUOTES = {WSOL, '1' * 32}     # wrapped SOL, or an empty pubkey (older events)
 _ALF = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 
 
@@ -33,7 +35,16 @@ def parse_trade(d):
     if len(d) >= 255:     # ... creator fees, volume tracking, ix_name (string), then mayhem_mode
         try:
             n = struct.unpack_from('<I', d, 250)[0]
-            if n <= 64 and len(d) > 254 + n: r['mayhem'] = bool(d[254 + n])
+            if n <= 64 and len(d) > 254 + n:
+                o = 254 + n; r['mayhem'] = bool(d[o]); o += 1
+                # then cashback bps/amount, buyback bps/amount (4 x u64), shareholders (vec of 32-byte address + u16), and the quote:
+                # coins can be paired with SOL, USDC or another token. For those, sol_amount / virtual_sol_reserves are 0 and the
+                # amounts are in the quote mint's base units (decimals not in the event).
+                o += 32; k = struct.unpack_from('<I', d, o)[0]; o += 4
+                if k <= 64 and len(d) >= o + 34 * k + 56:
+                    o += 34 * k; q = b58(d[o:o + 32]); qa, vq, rq = struct.unpack_from('<QQQ', d, o + 32)
+                    if q not in SOL_QUOTES:
+                        r.update(quote_mint=q, quote_raw=qa, vquote_raw=vq, rquote_raw=rq)
         except struct.error:
             pass
     return r
@@ -46,6 +57,9 @@ def parse_create(d):
     o += 96; r['creator'] = b58(d[o:o + 32]) if len(d) >= o + 32 else r['user']
     # then timestamp (8), 4 reserves (32), token_program (32), is_mayhem_mode (pump.fun's own agent trades the coin)
     if len(d) >= o + 32 + 72 + 1: r['mayhem'] = bool(d[o + 32 + 72])
+    if len(d) >= o + 32 + 72 + 2 + 32:     # is_cashback_enabled, then quote_mint (SOL, USDC or another token)
+        q = b58(d[o + 32 + 74:o + 32 + 106])
+        if q not in SOL_QUOTES: r['quote_mint'] = q
     return r
 
 

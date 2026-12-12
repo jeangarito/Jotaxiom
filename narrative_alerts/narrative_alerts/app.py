@@ -23,11 +23,16 @@ def seen_by_feed(store, mint, cfg, now, sol_usd=None):
     with store.lock:
         tc = store.created.get(mint); L = list(store.trades.get(mint) or []); meta = dict(store.meta.get(mint) or {})
         mig = store.migrated.get(mint)
+        q, qinfo = store.quote_of(mint) if hasattr(store, 'quote_of') else (None, None)
     if tc is None and not L:
         return None
     buyers = len({x['wallet'] for x in L if x['side'] == 'buy'})
-    mc = L[-1]['price'] * SUPPLY if L else None
-    peak = max(x['price'] for x in L) * SUPPLY if L else None
+    priced = [x for x in L if x['price'] > 0]
+    mc = priced[-1]['price'] * SUPPLY if priced else None
+    peak = max(x['price'] for x in priced) * SUPPLY if priced else None
+    qsym = (qinfo or {}).get('symbol') or (q[:4] + '…' if q else None)
+    quote = {'mint': q, 'symbol': (qinfo or {}).get('symbol'), 'name': (qinfo or {}).get('name')} if q else None
+    unpriced = sum(1 for x in L if x.get('q') and not x['sol_curve'])
     age = now - tc if tc else None
     why = []
     if age is not None and age < cfg.min_age_s:
@@ -41,12 +46,14 @@ def seen_by_feed(store, mint, cfg, now, sol_usd=None):
             why.append('Market cap under ' + (f'${cfg.min_mc_sol * sol_usd / 1000:.1f}k' if sol_usd else f'{cfg.min_mc_sol:.0f} SOL') + '.')
         if age is not None and age > cfg.max_age_s:
             why.append(f'Past the first {int(cfg.max_age_s // 60)} minutes, the window the bot checks.')
-        if L and not all(x.get('sol_curve', True) for x in L[:5]):
+        if q and unpriced:
+            why.append(f'Trades against {qsym}, not SOL: waiting for its price to count them.')
+        elif not q and L and not all(x.get('sol_curve', True) for x in L[:5]):
             why.append('Not a standard pump.fun SOL curve.')
     return {'launched_t': tc, 'name': meta.get('name'), 'symbol': meta.get('symbol'), 'creator': meta.get('creator'),
             'trades': len(L), 'buyers': buyers, 'first_trade_t': L[0]['t'] if L else None, 'last_trade_t': L[-1]['t'] if L else None,
             'mc_sol': round(mc, 2) if mc else None, 'peak_mc_sol': round(peak, 2) if peak else None, 'migrated_t': mig,
-            'why_not_checked': why}
+            'quote': quote, 'why_not_checked': why}
 
 
 def tier_stats(db, hours=24):

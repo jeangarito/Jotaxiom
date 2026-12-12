@@ -32,6 +32,9 @@ def parse_dexscreener(pairs, mint):
             'pair_url': p.get('url'), 'pair_created_t': (p.get('pairCreatedAt') or 0) / 1000 or None, 't': time.time()}
 
 
+STABLE_USD = {'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v': 'USDC', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB': 'USDT'}
+
+
 class Market:
     def __init__(self, client, sol_ttl=60, token_ttl=20):
         self.c, self.sol_ttl, self.token_ttl = client, sol_ttl, token_ttl
@@ -52,6 +55,28 @@ class Market:
             except Exception as e:
                 log.debug('SOL price from %s failed: %s', url, e)
         return self._sol          # last known price (maybe stale), or None
+
+    async def quotes_usd(self, mints):
+        """mint -> (dollar price, symbol, name) for the tokens pump.fun coins are paired with instead of SOL (USDC, tokenized
+        stocks, other coins). One DexScreener call per 30 tokens; tokens it does not know are left out."""
+        out, rest = {}, []
+        for m in dict.fromkeys(mints):
+            if m in STABLE_USD:
+                out[m] = (1.0, STABLE_USD[m], STABLE_USD[m])
+            else:
+                rest.append(m)
+        for i in range(0, len(rest), 30):
+            part = rest[i:i + 30]
+            try:
+                r = await self.c.get(DEXSCREENER.format(mint=','.join(part)), timeout=8)
+                pairs = r.json() if r.status_code == 200 else []
+            except Exception as e:
+                log.debug('DexScreener quotes failed: %s', e); continue
+            for m in part:
+                t = parse_dexscreener(pairs, m)
+                if t and t.get('price_usd'):
+                    out[m] = (t['price_usd'], t.get('symbol'), t.get('name'))
+        return out
 
     async def token(self, mint):
         hit = self._tok.get(mint)
