@@ -1,0 +1,64 @@
+"""Runners board ("Still climbing"): of the tokens the bot rated in the last hours, the ones whose market cap kept going up after
+the rating, also after they moved to PumpSwap. Prices from DexScreener (one call per 30 tokens, every minute). A token joins at
+RUNNERS_ENTER_X times its market cap at the rating while still rising over the last hour, and leaves when it falls under
+RUNNERS_STAY_X or drops RUNNERS_MAX_DRAWDOWN from the best level seen on the board."""
+import logging, time
+
+log = logging.getLogger('runners')
+
+
+class RunnerBoard:
+    def __init__(self, cfg, db, market):
+        self.cfg, self.db, self.market = cfg, db, market
+        self.members: dict[str, dict] = {}      # mint -> {'joined': t, 'peak_x': x}
+        self.items: list[dict] = []
+        self.updated_t = 0.0
+
+    async def update(self, now: float | None = None) -> list[dict]:
+        cfg, now = self.cfg, now or time.time()
+        first, last = {}, {}
+        for r in self.db.rated_since(now - cfg.runners_hours * 3600):      # oldest first
+            first.setdefault(r['mint'], r); last[r['mint']] = r
+        sol_now = await self.market.sol_usd() if first else None
+        base = {}
+        for m, r in first.items():
+            d = r['data'] or {}; mc_sol = ((d.get('safety') or {}).get('metrics') or {}).get('mc_sol'); sol = d.get('sol_usd') or sol_now
+            if mc_sol and sol:
+                base[m] = mc_sol * sol
+        markets = await self.market.tokens_many(list(base)) if base else {}
+        cands, members = [], {}
+        for m, mc0 in base.items():
+            mk = markets.get(m)
+            if not mk or not mk.get('mc_usd'):
+                if m in self.members:       # no data this minute: keep it rather than flicker
+                    members[m] = self.members[m]
+                continue
+            x = mk['mc_usd'] / mc0; ch = mk.get('change_pct') or {}
+            mem = self.members.get(m)
+            if mem:
+                peak = max(mem['peak_x'], x)
+                keep = x >= cfg.runners_stay_x and x >= peak * (1 - cfg.runners_max_drawdown)
+            else:
+                peak = x
+                keep = x >= cfg.runners_enter_x and (ch.get('h1') or 0) > 0
+            if keep:
+                members[m] = {'joined': mem['joined'] if mem else now, 'peak_x': peak}
+                cands.append((x, m, mk, mc0))
+        cands.sort(key=lambda c: c[0], reverse=True)
+        items = []
+        for x, m, mk, mc0 in cands[:cfg.runners_max]:
+            r, r0 = last[m], first[m]
+            items.append({'mint': m, 'symbol': r.get('symbol') or mk.get('symbol'), 'name': r.get('name') or mk.get('name'),
+                          'tier': r.get('tier'), 'score': r.get('score'), 'rated_t': r0['evaluated_t'], 'created_t': r0.get('created_t'),
+                          'safe': bool(r.get('safety_passed')), 'mc_at_rating_usd': round(mc0), 'mc_usd': mk['mc_usd'],
+                          'x': round(x, 2), 'peak_x': round(members[m]['peak_x'], 2), 'change_pct': mk.get('change_pct') or {},
+                          'on_curve': mk.get('on_curve'), 'dex': mk.get('dex'), 'volume_h24_usd': mk.get('volume_h24_usd'),
+                          'liquidity_usd': mk.get('liquidity_usd'), 'txns_h1': mk.get('txns_h1'), 'on_board_s': round(now - members[m]['joined'])})
+        self.members, self.items, self.updated_t = members, items, now
+        return items
+
+    def state(self) -> dict:
+        c = self.cfg
+        return {'items': self.items, 'updated_t': self.updated_t,
+                'rules': {'hours': c.runners_hours, 'enter_x': c.runners_enter_x, 'stay_x': c.runners_stay_x,
+                          'max_drawdown_pct': round(c.runners_max_drawdown * 100)}}

@@ -335,10 +335,45 @@ async function renderSearch(q) {
     : `<div class="empty">No checked token matches “${esc(q)}”.<br><span class="note">Paste the token address to see its live market even if the bot never checked it.</span></div>`;
 }
 
+function hotTabs(v) {
+  return `<div class="chips" style="margin-bottom:10px">${[['buying', '🔥 Buying now'], ['climbing', '📈 Still climbing']].map(([k, l]) =>
+    `<button class="chip ${v === k ? 'on' : ''}" style="--c:#f97316" data-v="${k}">${l}</button>`).join('')}</div>`;
+}
+function bindHotTabs() {
+  $('#view').querySelectorAll('[data-v]').forEach(b => b.onclick = () => { localStorage.hotView = b.dataset.v; renderHot(); });
+}
+
+async function renderClimbing(silent) {
+  if (!silent) $('#view').innerHTML = hotTabs('climbing') + '<div class="empty">Loading…</div>';
+  const r = await api('/api/runners');
+  if (route() !== 'hot' || (localStorage.hotView || 'buying') !== 'climbing') return;
+  const showUnsafe = localStorage.hotUnsafe === '1', items = r.items.filter(i => showUnsafe || i.safe), rules = r.rules || {};
+  const row = (i, k) => `<div class="hot${i.safe ? '' : ' unsafe'}" onclick="location.hash='#/token/${i.mint}'">
+      <div class="rank">${k + 1}</div>
+      <div class="row" style="gap:8px"><span class="sym">$${esc(i.symbol)}</span><span class="name">${esc(i.name)}</span>
+        ${i.tier ? tierPill(i.tier) : ''}</div>
+      <div class="net">${i.x}x<div class="note" style="font-weight:400;font-size:11px">since rated</div></div>
+      <div class="sub"><span><b>${usd(i.mc_usd)}</b> MC now</span><span>${usd(i.mc_at_rating_usd)} when rated ${ago(i.rated_t)} ago</span>
+        <span>best ${i.peak_x}x</span></div>
+      <div class="sub"><span>${pct((i.change_pct || {}).m5)} 5m</span><span>${pct((i.change_pct || {}).h1)} 1h</span>
+        <span>${i.on_curve ? 'on the pump.fun curve' : 'on ' + esc(i.dex === 'pumpswap' ? 'PumpSwap' : i.dex || 'a DEX')}</span>
+        ${i.liquidity_usd ? `<span>${usd(i.liquidity_usd)} liquidity</span>` : ''}<span>on board ${dur(i.on_board_s)}</span>
+        ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true)}</span>` : '<span class="bad">✗ failed safety</span>'}</div></div>`;
+  $('#view').innerHTML = hotTabs('climbing') + `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens the bot rated in the
+      last ${rules.hours || 24} h that kept going up after the rating, also after moving to PumpSwap. A token joins at ${rules.enter_x}x its market
+      cap at the rating while still rising over the last hour, and leaves under ${rules.stay_x}x or ${rules.max_drawdown_pct}% below its best on the
+      board. Prices from DexScreener, updated ${r.updated_t ? ago(r.updated_t) + ' ago' : '…'}.</p>
+      <label class="toggle" style="margin-top:6px"><input type="checkbox" id="hotUnsafe" ${showUnsafe ? 'checked' : ''}> show unsafe</label></div>
+    ${items.length ? items.map(row).join('') : '<div class="empty">No rated token is climbing right now.<br><span class="note">Checked every minute.</span></div>'}`;
+  bindHotTabs();
+  $('#hotUnsafe').onchange = e => { localStorage.hotUnsafe = e.target.checked ? '1' : '0'; renderClimbing(true); };
+}
+
 async function renderHot(silent) {
+  if ((localStorage.hotView || 'buying') === 'climbing') return renderClimbing(silent);
   if (!silent) $('#view').innerHTML = '<div class="empty">Loading…</div>';
   const r = await api('/api/hot'); if (r.sol_usd) S.sol = r.sol_usd;
-  if (route() !== 'hot') return;
+  if (route() !== 'hot' || (localStorage.hotView || 'buying') !== 'buying') return;
   const showUnsafe = localStorage.hotUnsafe === '1', items = r.items.filter(i => showUnsafe || i.safe), rules = r.rules || {};
   const hidden = r.items.length - items.length, p = S.sol, win = Math.round((r.window_s || 300) / 60);
   const row = (i, k) => `<div class="hot${i.safe ? '' : ' unsafe'}" onclick="location.hash='#/token/${i.mint}'">
@@ -352,12 +387,13 @@ async function renderHot(silent) {
       <div class="sub">${i.safe ? '<span class="good">✓ safety</span>' : `<span class="bad">✗ ${esc(i.fails[0] || 'unsafe')}</span>`}
         ${i.warnings.length ? `<span class="warn">⚠ ${esc(i.warnings.map(nice).join(', '))}</span>` : ''}
         ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true)}</span>` : ''}</div></div>`;
-  $('#view').innerHTML = `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens people are buying right now, whatever
+  $('#view').innerHTML = hotTabs('buying') + `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens people are buying right now, whatever
       their narrative, ranked by net buying in the last ${win} minutes. A token joins at ${rules.enter_buyers}+ buyers and
       +${rules.enter_net_sol} SOL net, and leaves when it drops under ${rules.stay_buyers} buyers or +${rules.stay_net_sol} SOL. Safety checks
       still apply. Updated ${r.updated_t ? ago(r.updated_t) + ' ago' : '…'}.</p>
       <label class="toggle" style="margin-top:6px"><input type="checkbox" id="hotUnsafe" ${showUnsafe ? 'checked' : ''}> show unsafe${hidden ? ` (${hidden})` : ''}</label></div>
     ${items.length ? items.map(row).join('') : '<div class="empty">Nothing is being bought hard right now.<br><span class="note">The board refreshes every 10 seconds.</span></div>'}`;
+  bindHotTabs();
   $('#hotUnsafe').onchange = e => { localStorage.hotUnsafe = e.target.checked ? '1' : '0'; renderHot(true); };
 }
 

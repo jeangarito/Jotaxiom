@@ -82,6 +82,13 @@ hidden by default. Each row shows its narrative tier when it has been rated. Set
 
 ![Hot board](docs/hot.png)
 
+### Still climbing (📈, in the Hot tab)
+
+Of the tokens the bot rated in the last 24 h (`RUNNERS_HOURS`), the ones that kept going up after the rating, also after they moved
+to PumpSwap: market cap from DexScreener every minute (one call per 30 tokens). A token joins at `RUNNERS_ENTER_X` (2) times its
+market cap at the rating while still up over the last hour, and leaves under `RUNNERS_STAY_X` (1.5x) or when it falls
+`RUNNERS_MAX_DRAWDOWN_PCT` (40%) below its best level on the board. Ranked by how many times it went up since the rating.
+
 ## Coins not paired with SOL (💱)
 
 pump.fun coins can be paired with USDC, a tokenized stock (SPCX, AMZNx, GLDx...), wrapped BTC or another pump.fun coin instead

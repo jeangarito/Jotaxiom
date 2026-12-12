@@ -5,6 +5,7 @@ from launch_risk.features import SUPPLY
 from . import onchain, safety as safety_mod
 from .engagement import engagement
 from .hot import HotBoard
+from .runners import RunnerBoard
 from .metadata import fetch_metadata
 from .narrative import build_context, fetch_image
 from .tiers import ORDER, tier_for, at_least
@@ -40,6 +41,7 @@ class Engine:
         self.busy: set[str] = set()
         self.adopt_tried: dict[str, float] = {}    # orphan mint -> last on-chain lookup
         self.hot = HotBoard(cfg, store, db)
+        self.runners = RunnerBoard(cfg, db, market) if market else None
         self.sem = asyncio.Semaphore(4)
 
     # ---------- helpers ----------
@@ -295,6 +297,12 @@ class Engine:
                 self.store.set_quote(q, symbol, dec, None, name)        # price not found yet: its coins' trades wait unpriced
                 log.info('no price yet for quote token %s', q)
 
+    async def _runners_guarded(self, now):
+        try:
+            await self.runners.update(now)
+        except Exception:
+            log.exception('runners board update failed')
+
     async def _quotes_guarded(self, now):
         try:
             await self.refresh_quotes(now)
@@ -336,7 +344,7 @@ class Engine:
 
     # ---------- loop ----------
     async def run(self):
-        last_outcomes = last_adopt = last_hot = last_quotes = 0.0
+        last_outcomes = last_adopt = last_hot = last_quotes = last_runners = 0.0
         while True:
             try:
                 now = time.time()
@@ -349,6 +357,8 @@ class Engine:
                         self.hot.update(now)
                     except Exception:
                         log.exception('hot board update failed')
+                if self.runners and now - last_runners >= 60:
+                    last_runners = now; asyncio.create_task(self._runners_guarded(now))
                 if now - last_quotes >= 30:
                     last_quotes = now; asyncio.create_task(self._quotes_guarded(now))
                 if now - last_adopt > 30:

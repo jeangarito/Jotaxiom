@@ -56,6 +56,22 @@ class Market:
                 log.debug('SOL price from %s failed: %s', url, e)
         return self._sol          # last known price (maybe stale), or None
 
+    async def tokens_many(self, mints):
+        """mint -> market (as token()) for many tokens: one DexScreener call per 30 tokens. Tokens it does not know are left out."""
+        out, mints = {}, list(dict.fromkeys(mints))
+        for i in range(0, len(mints), 30):
+            part = mints[i:i + 30]
+            try:
+                r = await self.c.get(DEXSCREENER.format(mint=','.join(part)), timeout=10)
+                pairs = r.json() if r.status_code == 200 else []
+            except Exception as e:
+                log.debug('DexScreener batch failed: %s', e); continue
+            for m in part:
+                t = parse_dexscreener(pairs, m)
+                if t:
+                    out[m] = t; self._tok[m] = (time.time(), t)
+        return out
+
     async def quotes_usd(self, mints):
         """mint -> (dollar price, symbol, name) for the tokens pump.fun coins are paired with instead of SOL (USDC, tokenized
         stocks, other coins). One DexScreener call per 30 tokens; tokens it does not know are left out."""
@@ -65,17 +81,9 @@ class Market:
                 out[m] = (1.0, STABLE_USD[m], STABLE_USD[m])
             else:
                 rest.append(m)
-        for i in range(0, len(rest), 30):
-            part = rest[i:i + 30]
-            try:
-                r = await self.c.get(DEXSCREENER.format(mint=','.join(part)), timeout=8)
-                pairs = r.json() if r.status_code == 200 else []
-            except Exception as e:
-                log.debug('DexScreener quotes failed: %s', e); continue
-            for m in part:
-                t = parse_dexscreener(pairs, m)
-                if t and t.get('price_usd'):
-                    out[m] = (t['price_usd'], t.get('symbol'), t.get('name'))
+        for m, t in (await self.tokens_many(rest)).items():
+            if t.get('price_usd'):
+                out[m] = (t['price_usd'], t.get('symbol'), t.get('name'))
         return out
 
     async def token(self, mint):

@@ -40,6 +40,10 @@ class DB:
     def set_outcome(self, eval_id, outcome):
         self._q('UPDATE evals SET outcome = ? WHERE id = ?', (json.dumps(outcome), eval_id))
 
+    def rated_since(self, since):
+        """Every rating made after `since`, oldest first."""
+        return [self._row(r) for r in self._q("SELECT * FROM evals WHERE status = 'rated' AND evaluated_t > ? ORDER BY id", (since,))]
+
     def latest_rated(self, mints):
         """mint -> {tier, score} of its latest rating, for the mints given."""
         mints = list(mints)

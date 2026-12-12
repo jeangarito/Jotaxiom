@@ -57,6 +57,12 @@ class Config:
     hot_stay_buyers: int = field(default_factory=lambda: _i('HOT_STAY_BUYERS', 5))
     hot_stay_net_sol: float = field(default_factory=lambda: _f('HOT_STAY_NET_SOL', 0.5))
     hot_max: int = field(default_factory=lambda: _i('HOT_MAX', 25))
+    # "Still climbing": rated tokens that kept going up after the rating (also on PumpSwap)
+    runners_hours: float = field(default_factory=lambda: _f('RUNNERS_HOURS', 24))
+    runners_enter_x: float = field(default_factory=lambda: _f('RUNNERS_ENTER_X', 2))
+    runners_stay_x: float = field(default_factory=lambda: _f('RUNNERS_STAY_X', 1.5))
+    runners_max_drawdown: float = field(default_factory=lambda: _f('RUNNERS_MAX_DRAWDOWN_PCT', 40) / 100)
+    runners_max: int = field(default_factory=lambda: _i('RUNNERS_MAX', 20))
     skip_copies: bool = field(default_factory=lambda: _s('SKIP_COPIES', 'true').lower() in ('1', 'true', 'yes'))
     scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
 
