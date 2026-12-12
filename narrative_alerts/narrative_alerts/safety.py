@@ -45,7 +45,9 @@ async def mint_check(client: httpx.AsyncClient, rpc_url: str, mint: str) -> dict
             'dangerous_extensions': sorted(exts & DANGEROUS_EXTENSIONS)}
 
 
-def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=None, mint=None) -> dict:
+def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=None, mint=None, onchain=None) -> dict:
+    """onchain: for a token whose launch we did not see ({'ok', 'top10_pct', 'dev_hold_pct'} from onchain.holders). Its first
+    trades are missing, so holders come from the chain and the launch checks (bundle, snipers, dev sells) are skipped."""
     fails, warns = [], []
 
     def fail(code, detail): fails.append({'code': code, 'detail': detail})
@@ -57,12 +59,20 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
     bought = sum(x['tokens'] for x in trades if x['side'] == 'buy' and x['wallet'] == creator)
     sold = sum(x['tokens'] for x in trades if x['side'] == 'sell' and x['wallet'] == creator)
     dev_hold = max(0.0, 100 * (bought - sold) / SUPPLY) if creator else None
+    partial = onchain is not None
+    if partial:
+        if onchain.get('ok') is None:
+            fail('holders_unavailable', 'launch not seen live and the holders could not be read on-chain')
+        f = {**f, 'top10_pct': onchain.get('top10_pct') or 0, 'bundle_pct': None, 'block0_pct_others': None, 'dev_sold_frac': None,
+             'early_sellers_frac': None}
+        dev_hold = onchain.get('dev_hold_pct')
+        warn('launch_not_seen', 'launch missed by the live feed (disconnection or restart): holders read on-chain, launch-bundle check skipped')
 
-    if f.get('top10_pct', 0) > cfg.max_top10_pct:
+    if (f.get('top10_pct') or 0) > cfg.max_top10_pct:
         fail('top10_concentration', f"top 10 wallets hold {f['top10_pct']}% (max {cfg.max_top10_pct:g}%)")
     if dev_hold is not None and dev_hold > cfg.max_dev_hold_pct:
         fail('dev_holds_too_much', f'creator still holds {dev_hold:.1f}% (max {cfg.max_dev_hold_pct:g}%)')
-    if f.get('bundle_pct', 0) > cfg.max_bundle_pct:
+    if (f.get('bundle_pct') or 0) > cfg.max_bundle_pct:
         fail('bundled_launch', f"{f['bundle_pct']}% bought by other wallets in the launch blocks (max {cfg.max_bundle_pct:g}%)")
     elif (f.get('block0_pct_others') or 0) >= 15:
         warn('sniped_block0', f"{f['block0_pct_others']}% sniped in block 0: such tokens survived 4-5x less often after migrating")

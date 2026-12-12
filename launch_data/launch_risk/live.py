@@ -13,6 +13,7 @@ class LiveStore:
         self.stats = HourlyStats(stats_path); self.creator_db = CreatorDB(creators_path); self._pending = collections.deque()   # (created_t, mint) waiting for the 20-min mark
         self.trades = collections.OrderedDict(); self.created = {}; self.migrated = {}; self.gaps = []; self.meta = {}
         self._creators = collections.defaultdict(list); self._seen = collections.OrderedDict()
+        self.orphan_creator = {}   # creator from trade events, for tokens whose CreateEvent was missed (disconnection, restart)
         self.keep_s, self.max_tokens = keep_s, max_tokens; self.lock = threading.Lock(); self.last_msg = None
 
     def on_notification(self, msg, t_recv=None):
@@ -36,6 +37,7 @@ class LiveStore:
                     self.migrated.setdefault(m, t); self.creator_db.migrated(m, t)
                 elif kind == 'T' and e['vtok'] > 0 and e['vsol'] > 0:
                     L = self.trades.setdefault(m, [])
+                    if m not in self.created and e.get('creator'): self.orphan_creator[m] = e['creator']
                     L.append({'t': t, 'slot': slot, 'wallet': e['wallet'], 'side': e['side'], 'sol': e['sol'], 'tokens': e['tokens'],
                               'price': e['vsol'] / e['vtok'], 'sol_curve': abs(e['vsol'] - e['rsol'] - 30.0) < 1.0})
                 n += 1
@@ -58,10 +60,13 @@ class LiveStore:
         while self.trades and len(self.trades) > self.max_tokens: self._drop(next(iter(self.trades)))
         old = [m for m, t in list(self.created.items()) if t < cut]
         for m in old: self._drop(m)
+        if now - getattr(self, '_orphan_prune_t', 0) > 60:     # tokens whose CreateEvent we never saw: drop when quiet for keep_s
+            self._orphan_prune_t = now
+            for m in [m for m, L in list(self.trades.items()) if m not in self.created and (not L or L[-1]['t'] < cut)]: self._drop(m)
         self.gaps = [g for g in self.gaps if g >= cut]
 
     def _drop(self, m):
-        self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None)
+        self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None); self.orphan_creator.pop(m, None)
 
     def creators(self):
         """Real creator from the CreateEvent (not the first buyer). Includes tokens already pruned (last 24 h kept as (t, mint))."""

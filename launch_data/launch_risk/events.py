@@ -26,8 +26,11 @@ def _str(d, o):
 def parse_trade(d):
     if len(d) < 121: return None
     sol, tok = struct.unpack_from('<QQ', d, 32); ts, = struct.unpack_from('<q', d, 81); vs, vt, rs, rt = struct.unpack_from('<QQQQ', d, 89)
-    return {'mint': b58(d[0:32]), 'sol': sol / 1e9, 'tokens': tok / 1e6, 'side': 'buy' if d[48] else 'sell', 'wallet': b58(d[49:81]),
-            'ts': ts, 'vsol': vs / 1e9, 'vtok': vt / 1e6, 'rsol': rs / 1e9, 'rtok': rt / 1e6}
+    r = {'mint': b58(d[0:32]), 'sol': sol / 1e9, 'tokens': tok / 1e6, 'side': 'buy' if d[48] else 'sell', 'wallet': b58(d[49:81]),
+         'ts': ts, 'vsol': vs / 1e9, 'vtok': vt / 1e6, 'rsol': rs / 1e9, 'rtok': rt / 1e6}
+    if len(d) >= 201:     # newer layout: fee_recipient, fee_basis_points, fee, then the coin's creator
+        r['creator'] = b58(d[169:201])
+    return r
 
 
 def parse_create(d):

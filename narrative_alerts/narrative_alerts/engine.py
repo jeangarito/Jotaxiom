@@ -2,7 +2,7 @@
 about the story, combine story + engagement into a score and a tier, alert, then measure what the price did in the next hour."""
 import asyncio, collections, logging, time
 from launch_risk.features import SUPPLY
-from . import safety as safety_mod
+from . import onchain, safety as safety_mod
 from .engagement import engagement
 from .metadata import fetch_metadata
 from .narrative import build_context, fetch_image
@@ -36,6 +36,7 @@ class Engine:
         self.x_posts: dict[str, dict[str, float]] = {}    # X post id -> {mint: first seen}, last 24 h
         self._load_x_posts()
         self.busy: set[str] = set()
+        self.adopt_tried: dict[str, float] = {}    # orphan mint -> last on-chain lookup
         self.sem = asyncio.Semaphore(4)
 
     # ---------- helpers ----------
@@ -115,6 +116,42 @@ class Engine:
             ready.append(m)
         return ready[:8]
 
+    # ---------- tokens whose launch the feed missed ----------
+    def orphans(self, now):
+        """Mints trading on the curve with real activity whose CreateEvent we never saw (websocket gap or restart)."""
+        cfg, out = self.cfg, []
+        with self.store.lock:
+            for m, L in self.store.trades.items():
+                if m in self.store.created or len(L) < cfg.min_trades or now - L[-1]['t'] > 120:
+                    continue
+                if now - self.adopt_tried.get(m, 0) < 600 or not all(x.get('sol_curve', True) for x in L[-5:]):
+                    continue
+                if len({x['wallet'] for x in L if x['side'] == 'buy'}) < cfg.min_unique_buyers or L[-1]['price'] * SUPPLY < cfg.min_mc_sol:
+                    continue
+                out.append((L[0]['t'], m, (getattr(self.store, 'orphan_creator', {}) or {}).get(m)))
+        return out[:3]
+
+    async def adopt_orphans(self, now):
+        cfg = self.cfg
+        for first_t, m, creator in self.orphans(now):
+            self.adopt_tried[m] = now
+            meta = await onchain.token_metadata(self.c, cfg.rpc_url, m)
+            if not meta:
+                log.info('orphan %s: no on-chain metadata (older token standard); skipped', m); continue
+            t0, exact = await onchain.first_seen_time(self.c, cfg.rpc_url, m)
+            created = min(x for x in (t0, first_t) if x)
+            if now - created > cfg.max_age_s:
+                log.info('orphan %s $%s: launched %.0f min ago, past the window', m, meta['symbol'], (now - created) / 60); continue
+            with self.store.lock:
+                if m in self.store.created:
+                    continue
+                self.store.created[m] = created
+                self.store.meta[m] = {**meta, 'creator': creator, 'adopted': True, 'launch_time_exact': exact}
+            log.info('adopted %s $%s (launch missed by the feed, %.0f min old)', m, meta['symbol'], (now - created) / 60)
+        if len(self.adopt_tried) > 5000:
+            for k in [k for k, t in self.adopt_tried.items() if t < now - 3600]:
+                self.adopt_tried.pop(k, None)
+
     # ---------- one token ----------
     async def evaluate(self, mint):
         cfg, now = self.cfg, time.time()
@@ -134,7 +171,12 @@ class Engine:
             except Exception:
                 pass
 
-        safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist)
+        oc = None
+        if meta0.get('adopted'):    # first trades missing: real holders from the chain
+            price = trades[-1]['price'] if trades else None
+            curve_tokens = ((3.219e10 / price) ** 0.5 - 279_900_000) if price else None    # x*y=k of the pump.fun curve
+            oc = await onchain.holders(self.c, cfg.rpc_url, mint, creator, curve_tokens)
+        safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, onchain=oc)
         if not safe['passed']:      # cheap, no network: don't spend X / Claude calls on it
             self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe}})
             return None
@@ -151,7 +193,7 @@ class Engine:
             return None
 
         if cfg.check_mint_authorities:
-            safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, mint=await safety_mod.mint_check(self.c, cfg.rpc_url, mint))
+            safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, mint=await safety_mod.mint_check(self.c, cfg.rpc_url, mint), onchain=oc)
             if not safe['passed']:
                 self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe, 'meta': meta}})
                 return None
@@ -206,6 +248,12 @@ class Engine:
             log.info('rated %s $%s %.0f', tier, base['symbol'], score)
         return row
 
+    async def _adopt_guarded(self, now):
+        try:
+            await self.adopt_orphans(now)
+        except Exception:
+            log.exception('adopting missed launches failed')
+
     async def _guarded(self, mint):
         async with self.sem:
             try:
@@ -235,13 +283,15 @@ class Engine:
 
     # ---------- loop ----------
     async def run(self):
-        last_outcomes = 0.0
+        last_outcomes = last_adopt = 0.0
         while True:
             try:
                 now = time.time()
                 self._ingest_names(now)
                 for m in self.candidates(now):
                     self.busy.add(m); asyncio.create_task(self._guarded(m))
+                if now - last_adopt > 30:
+                    last_adopt = now; asyncio.create_task(self._adopt_guarded(now))
                 if now - last_outcomes > 60:
                     self.update_outcomes(now); last_outcomes = now
             except asyncio.CancelledError:
