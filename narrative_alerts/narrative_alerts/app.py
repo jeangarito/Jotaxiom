@@ -35,7 +35,9 @@ def seen_by_feed(store, mint, cfg, now, sol_usd=None):
     unpriced = sum(1 for x in L if x.get('q') and not x['sol_curve'])
     age = now - tc if tc else None
     why = []
-    if meta.get('mayhem') and not cfg.rate_mayhem:
+    if meta.get('mayhem') and cfg.block_mayhem:
+        why.append("Mayhem mode coin (pump.fun's own agent trades it): blocked (BLOCK_MAYHEM).")
+    elif meta.get('mayhem') and not cfg.rate_mayhem:
         why.append("Mayhem mode coin (pump.fun's own agent trades it): shown on the Hot board, but not sent to Claude, "
                    'to keep reading costs down (RATE_MAYHEM).')
     if age is not None and age < cfg.min_age_s:

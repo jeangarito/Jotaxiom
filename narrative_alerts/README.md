@@ -95,7 +95,7 @@ its coins' trades are kept and the token page says it is waiting for that price.
 
 About half of pump.fun launches are in mayhem mode: pump.fun's own agent buys and sells them, and their curve starts with more
 virtual SOL than the standard 30. They are on the Hot board and in lookups (with a "mayhem mode" warning). By default they are not
-sent to Claude, to keep reading costs down; set `RATE_MAYHEM=true` to rate them too, or `BLOCK_MAYHEM=true` to block them.
+sent to Claude, to keep reading costs down; set `RATE_MAYHEM=true` to rate them too, or `BLOCK_MAYHEM=true` to drop them everywhere (never rated, never on the Hot board).
 
 ## Look up any token (🔍)
 

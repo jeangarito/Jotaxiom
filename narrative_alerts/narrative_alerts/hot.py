@@ -41,6 +41,8 @@ class HotBoard:
                       if L and L[-1]['t'] > now - cfg.hot_window_s and m in self.store.created and m not in self.store.migrated]
         cands = []
         for m, L, meta, created in active:
+            if cfg.block_mayhem and meta.get('mayhem'):
+                continue        # BLOCK_MAYHEM: mayhem coins never reach the board
             if not all(x.get('sol_curve', True) for x in L[-5:]):
                 continue
             a = buy_activity(L, now, cfg.hot_window_s)

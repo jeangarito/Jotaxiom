@@ -100,7 +100,7 @@ class Engine:
                 age = now - tc
                 if age < cfg.min_age_s or age > cfg.max_age_s or m in self.busy:
                     continue
-                if not cfg.rate_mayhem and (self.store.meta.get(m) or {}).get('mayhem'):
+                if (not cfg.rate_mayhem or cfg.block_mayhem) and (self.store.meta.get(m) or {}).get('mayhem'):
                     continue            # mayhem coins: on the Hot board and in lookups, but no Claude read (RATE_MAYHEM)
                 L = self.store.trades.get(m) or []
                 if len(L) < cfg.min_trades or not all(x.get('sol_curve', True) for x in L[:5]):

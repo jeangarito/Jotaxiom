@@ -107,6 +107,12 @@ class MayhemTest(unittest.TestCase):
         self.assertEqual(Engine(cfg(rate_mayhem=True, **kw), st, db, None, FakeX(), FakeJudge(90), FakeNotifier()).candidates(now), [m])
         why = seen_by_feed(st, m, cfg(), now, 58.0)['why_not_checked']
         self.assertTrue(any('Mayhem mode coin' in w for w in why), why)
+        # BLOCK_MAYHEM: never on the Hot board, never read
+        st.trades[m] = [{**x, 't': now - 200 + i} for i, x in enumerate(st.trades[m])]
+        self.assertEqual([i['mint'] for i in HotBoard(cfg(hot_enter_buyers=12, hot_enter_net_sol=3), st, db).update(now)], [m])
+        self.assertEqual(HotBoard(cfg(block_mayhem=True, hot_enter_buyers=12, hot_enter_net_sol=3), st, db).update(now), [])
+        self.assertEqual(Engine(cfg(rate_mayhem=True, block_mayhem=True, **kw), st, db, None, FakeX(), FakeJudge(90), FakeNotifier()).candidates(now), [])
+        self.assertTrue(any('blocked' in w for w in seen_by_feed(st, m, cfg(block_mayhem=True), now, 58.0)['why_not_checked']))
 
 
 if __name__ == '__main__':
