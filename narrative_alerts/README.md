@@ -91,6 +91,12 @@ at $1; a fresh pump.fun coin used as quote at its price on its own curve) and th
 checks, rating, alerts and Hot board. Cards, alerts and the token page show "💱 paired with ...". Until a quote's price is known,
 its coins' trades are kept and the token page says it is waiting for that price.
 
+## Mayhem-mode coins
+
+About half of pump.fun launches are in mayhem mode: pump.fun's own agent buys and sells them, and their curve starts with more
+virtual SOL than the standard 30. They are on the Hot board and in lookups (with a "mayhem mode" warning). By default they are not
+sent to Claude, to keep reading costs down; set `RATE_MAYHEM=true` to rate them too, or `BLOCK_MAYHEM=true` to block them.
+
 ## Look up any token (🔍)
 
 Tap the magnifier and paste a token address, a pump.fun link or a ticker. The token page shows:

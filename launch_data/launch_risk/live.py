@@ -56,8 +56,11 @@ class LiveStore:
                     if m not in self.created and e.get('creator'): self.orphan_creator[m] = e['creator']
                     if e.get('mayhem') and m in self.meta and not self.meta[m].get('mayhem'): self.meta[m]['mayhem'] = True
                     if e.get('mayhem') and m not in self.created: self.orphan_mayhem.add(m)
-                    L.append({'t': t, 'slot': slot, 'wallet': e['wallet'], 'side': e['side'], 'sol': e['sol'], 'tokens': e['tokens'],
-                              'price': e['vsol'] / e['vtok'], 'sol_curve': abs(e['vsol'] - e['rsol'] - 30.0) < 1.0})
+                    # standard curves start with 30 virtual SOL; mayhem-mode curves (pump.fun's agent trades them) start higher
+                    x = {'t': t, 'slot': slot, 'wallet': e['wallet'], 'side': e['side'], 'sol': e['sol'], 'tokens': e['tokens'],
+                         'price': e['vsol'] / e['vtok'], 'sol_curve': abs(e['vsol'] - e['rsol'] - 30.0) < 1.0 or bool(e.get('mayhem'))}
+                    if e.get('mayhem'): x['rtok'] = e['rtok']; x['mayhem'] = True
+                    L.append(x)
                 n += 1
             self._prune(t)
             return n

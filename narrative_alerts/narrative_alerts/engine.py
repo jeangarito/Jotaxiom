@@ -100,6 +100,8 @@ class Engine:
                 age = now - tc
                 if age < cfg.min_age_s or age > cfg.max_age_s or m in self.busy:
                     continue
+                if not cfg.rate_mayhem and (self.store.meta.get(m) or {}).get('mayhem'):
+                    continue            # mayhem coins: on the Hot board and in lookups, but no Claude read (RATE_MAYHEM)
                 L = self.store.trades.get(m) or []
                 if len(L) < cfg.min_trades or not all(x.get('sol_curve', True) for x in L[:5]):
                     continue
@@ -126,6 +128,8 @@ class Engine:
         with self.store.lock:
             for m, L in self.store.trades.items():
                 if m in self.store.created or len(L) < cfg.min_trades or now - L[-1]['t'] > 120:
+                    continue
+                if not cfg.rate_mayhem and m in (getattr(self.store, 'orphan_mayhem', None) or ()):
                     continue
                 if now - self.adopt_tried.get(m, 0) < 600 or not all(x.get('sol_curve', True) for x in L[-5:]):
                     continue

@@ -143,6 +143,17 @@ class T(unittest.TestCase):
         self.assertEqual(st.quote_of(m)[1]['symbol'], 'SPCX')
         self.assertEqual(st.quote_of('nothing'), (None, None))
 
+    def test_mayhem_curve_counts(self):
+        """Mayhem-mode curves start with more virtual SOL than 30: still a SOL curve the bot can measure."""
+        import struct as st_
+        ev = trade_ev(B1, True, 0.5, 1e6, 173.2, 800_000_000, 0.0)
+        ev += K(7) + st_.pack('<QQ', 95, 1) + DEV + st_.pack('<QQ', 30, 1) + b'\x01' + st_.pack('<QQQq', 0, 0, 0, 0) + s('buy') + b'\x01'
+        st = LiveStore(); st.on_notification(note('m', 1, ev), t_recv=10.0)
+        x = st.trades[b58(MINT)][0]
+        self.assertTrue(x['sol_curve']); self.assertTrue(x['mayhem']); self.assertGreater(x['rtok'], 0)
+        st.on_notification(note('n', 2, trade_ev(B2, True, 0.5, 1e6, 173.2, 800_000_000, 0.0)), t_recv=11.0)
+        self.assertFalse(st.trades[b58(MINT)][1]['sol_curve'])     # not mayhem and not 30 SOL: still excluded
+
     def test_garbage_logs(self):
         self.assertEqual(events_from_logs(['Program data: !!!', 'Program data: ' + base64.b64encode(b'short').decode(), None and 'x']), [])
 

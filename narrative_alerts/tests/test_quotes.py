@@ -96,5 +96,18 @@ class QuoteEngineTest(unittest.TestCase):
         self.assertTrue(items and items[0]['quote']['symbol'] == 'SPCX', items)
 
 
+
+class MayhemTest(unittest.TestCase):
+    def test_mayhem_not_read_unless_enabled(self):
+        now = time.time(); st = LiveStore(); m = 'Mayhem111111111111111111111111111111111pump'
+        st.created[m] = now - 300; st.trades[m] = [{**x, 'sol_curve': True} for x in organic_trades(now - 300)]
+        st.meta[m] = {'name': 'May', 'symbol': 'MAY', 'creator': 'DEV', 'mayhem': True}
+        db = DB(os.path.join(tempfile.mkdtemp(), 'm.sqlite')); kw = dict(min_trades=40, min_unique_buyers=20, min_mc_sol=1)
+        self.assertEqual(Engine(cfg(**kw), st, db, None, FakeX(), FakeJudge(90), FakeNotifier()).candidates(now), [])
+        self.assertEqual(Engine(cfg(rate_mayhem=True, **kw), st, db, None, FakeX(), FakeJudge(90), FakeNotifier()).candidates(now), [m])
+        why = seen_by_feed(st, m, cfg(), now, 58.0)['why_not_checked']
+        self.assertTrue(any('Mayhem mode coin' in w for w in why), why)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -48,6 +48,7 @@ class Config:
     max_claude_calls_per_hour: int = field(default_factory=lambda: _i('MAX_CLAUDE_CALLS_PER_HOUR', 120))
     max_claude_usd_per_day: float = field(default_factory=lambda: _f('MAX_CLAUDE_USD_PER_DAY', 0))   # 0 = no daily cap
     reeval_min_score: float = field(default_factory=lambda: _f('REEVAL_MIN_SCORE', 35))   # read again only if it could still reach an alert
+    rate_mayhem: bool = field(default_factory=lambda: _s('RATE_MAYHEM', 'false').lower() in ('1', 'true', 'yes'))   # send them to Claude
     block_mayhem: bool = field(default_factory=lambda: _s('BLOCK_MAYHEM', 'false').lower() in ('1', 'true', 'yes'))   # artificial volume
     # Hot board: tokens being bought right now, whatever the narrative (net SOL bought and different buyers in the window)
     hot_window_s: float = field(default_factory=lambda: _f('HOT_WINDOW_MIN', 5) * 60)
