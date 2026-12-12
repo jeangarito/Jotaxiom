@@ -97,6 +97,13 @@
   .tl .when { font-variant-numeric: tabular-nums; min-width: 128px; color: #c9cfdd; }
   .tl .what { flex: 1; min-width: 180px; }
   .big { font-size: 26px; font-weight: 800; }
+  .hot { display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 10px; align-items: center; background: var(--panel);
+         border: 1px solid var(--line); border-left: 5px solid #f97316; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; }
+  .hot.unsafe { border-left-color: var(--very_bad); opacity: .75; }
+  .hot .rank { font-size: 20px; font-weight: 800; color: #f97316; text-align: center; grid-row: span 3; }
+  .hot .net { font-size: 19px; font-weight: 800; color: #22c55e; text-align: right; }
+  .hot .sub { grid-column: 2 / 4; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); align-items: center; }
+  .hot .sub b { color: var(--text); }
   .tweet { background: var(--panel2); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; font-size: 14px; }
 </style>
 </head>
@@ -115,6 +122,7 @@
   </form>
   <nav>
     <a href="#/" data-r="feed">Feed</a>
+    <a href="#/hot" data-r="hot">Hot 🔥</a>
     <a href="#/stats" data-r="stats">Results</a>
     <a href="#/settings" data-r="settings">Alerts</a>
   </nav>
@@ -270,7 +278,8 @@ async function renderToken(mint) {
     ${rated ? `<div class="panel"><h3>Score</h3><div class="grid">
       ${bar('Story (Claude)', rated.story_score, 100, t.color)}${bar('Engagement (X)', en.score, 100, t.color)}
       ${bar('Originality', n.originality, 10, t.color)}${bar('Virality', n.virality, 10, t.color)}
-      ${bar('Timeliness', n.timeliness, 10, t.color)}${bar('Clarity', n.clarity, 10, t.color)}</div>
+      ${bar('Timeliness', n.timeliness, 10, t.color)}${bar('Clarity', n.clarity, 10, t.color)}
+      ${n.meme_appeal != null ? bar('Meme appeal (image)', n.meme_appeal, 10, t.color) : ''}</div>
       ${(en.flags || []).length ? `<p class="warn" style="margin:10px 0 0">⚠ ${esc(en.flags.map(nice).join(' · '))}</p>` : ''}</div>` : ''}
     ${x.kind ? `<div class="panel"><h3>𝕏 ${x.kind === 'tweet' ? 'Post' : esc(x.kind)} <span class="note">· as it was when the bot read it</span></h3>
       ${a.handle ? `<p style="margin:0 0 8px"><b>${esc(a.name)}</b> <span class="note">@${esc(a.handle)} · ${fmt(a.followers)} followers${a.verified ? ' · verified' : ''}</span></p>` : ''}
@@ -319,6 +328,32 @@ async function renderSearch(q) {
       `<div class="card" style="--c:#64748b;cursor:pointer" onclick="location.hash='#/token/${e.mint}'"><div class="row"><span class="pill" style="--c:#64748b">${esc(STATUS[e.status] || nice(e.status))}</span>
        <span class="sym">$${esc(e.symbol)}</span><span class="name">${esc(e.name)}</span></div><div class="meta"><span>${when(e.evaluated_t)}</span></div></div>`).join('')
     : `<div class="empty">No checked token matches “${esc(q)}”.<br><span class="note">Paste the token address to see its live market even if the bot never checked it.</span></div>`;
+}
+
+async function renderHot(silent) {
+  if (!silent) $('#view').innerHTML = '<div class="empty">Loading…</div>';
+  const r = await api('/api/hot'); if (r.sol_usd) S.sol = r.sol_usd;
+  if (route() !== 'hot') return;
+  const showUnsafe = localStorage.hotUnsafe === '1', items = r.items.filter(i => showUnsafe || i.safe), rules = r.rules || {};
+  const hidden = r.items.length - items.length, p = S.sol, win = Math.round((r.window_s || 300) / 60);
+  const row = (i, k) => `<div class="hot${i.safe ? '' : ' unsafe'}" onclick="location.hash='#/token/${i.mint}'">
+      <div class="rank">${k + 1}</div>
+      <div class="row" style="gap:8px"><span class="sym">$${esc(i.symbol)}</span><span class="name">${esc(i.name)}</span>
+        ${i.tier ? tierPill(i.tier) : '<span class="tag">not rated</span>'}</div>
+      <div class="net">+${p ? usd(i.net_buy_sol * p) : i.net_buy_sol + ' SOL'}<div class="note" style="font-weight:400;font-size:11px">net bought ${win} min</div></div>
+      <div class="sub"><span><b>${mcUsd(i.mc_sol)}</b> MC</span><span>${pct(i.change_pct)} ${win}m</span>
+        <span><b>${i.buyers}</b> buyers · ${i.buys} buys / ${i.sells} sells</span>
+        <span>launched ${i.age_s != null ? dur(i.age_s) : '?'} ago</span><span>on board ${dur(i.on_board_s)}</span></div>
+      <div class="sub">${i.safe ? '<span class="good">✓ safety</span>' : `<span class="bad">✗ ${esc(i.fails[0] || 'unsafe')}</span>`}
+        ${i.warnings.length ? `<span class="warn">⚠ ${esc(i.warnings.map(nice).join(', '))}</span>` : ''}
+        ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true)}</span>` : ''}</div></div>`;
+  $('#view').innerHTML = `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens people are buying right now, whatever
+      their narrative, ranked by net buying in the last ${win} minutes. A token joins at ${rules.enter_buyers}+ buyers and
+      +${rules.enter_net_sol} SOL net, and leaves when it drops under ${rules.stay_buyers} buyers or +${rules.stay_net_sol} SOL. Safety checks
+      still apply. Updated ${r.updated_t ? ago(r.updated_t) + ' ago' : '…'}.</p>
+      <label class="toggle" style="margin-top:6px"><input type="checkbox" id="hotUnsafe" ${showUnsafe ? 'checked' : ''}> show unsafe${hidden ? ` (${hidden})` : ''}</label></div>
+    ${items.length ? items.map(row).join('') : '<div class="empty">Nothing is being bought hard right now.<br><span class="note">The board refreshes every 10 seconds.</span></div>'}`;
+  $('#hotUnsafe').onchange = e => { localStorage.hotUnsafe = e.target.checked ? '1' : '0'; renderHot(true); };
 }
 
 async function renderStats() {
@@ -385,12 +420,13 @@ async function subscribe(onlyIfOn) {
 }
 
 function setLive(ok) { $('#dot').classList.toggle('on', ok === true); $('#liveTxt').textContent = ok === true ? 'live' : ok === 'locked' ? 'locked · enter access key' : 'offline'; }
-function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h.startsWith('#/search/') ? 'search' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : 'feed'; }
+function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h.startsWith('#/search/') ? 'search' : h === '#/hot' ? 'hot' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : 'feed'; }
 async function render() {
   const r = route(); document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.r === r));
   try {
     if (r === 'token') await renderToken(location.hash.slice(8));
     else if (r === 'search') await renderSearch(decodeURIComponent(location.hash.slice(9)));
+    else if (r === 'hot') await renderHot();
     else if (r === 'stats') await renderStats();
     else if (r === 'settings') renderSettings();
     else { renderFeed(); await loadFeed(); }
@@ -408,6 +444,7 @@ async function render() {
   window.addEventListener('hashchange', render); await render();
   if (route() !== 'feed') loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false));
   setInterval(() => loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false)), 10000);
+  setInterval(() => { if (route() === 'hot') renderHot(true).catch(() => {}); }, 10000);
 })();
 </script>
 </body>

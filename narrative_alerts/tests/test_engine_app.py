@@ -18,7 +18,7 @@ class FakeJudge:
     async def judge(self, ctx, images):
         self.calls.append(ctx)
         return NarrativeRead(summary='Satire of a viral celebrity moment', categories=['celebrity_controversy', 'satire_parody'], people_mentioned=['Someone'],
-                             originality=8, virality=9, timeliness=9, clarity=9, is_copycat=False, red_flags=[], story_score=self.score, reasoning='clear and timely')
+                             originality=8, virality=9, timeliness=9, clarity=9, meme_appeal=5, is_copycat=False, red_flags=[], story_score=self.score, reasoning='clear and timely')
 
 
 class FakeNotifier:
@@ -79,7 +79,7 @@ class JudgeTest(unittest.TestCase):
         class Resp:
             stop_reason = 'end_turn'
             parsed_output = NarrativeRead(summary='s', categories=['original_meme'] * 5, people_mentioned=[], originality=14, virality=-2, timeliness=5,
-                                          clarity=5, is_copycat=False, red_flags=[], story_score=130, reasoning='r')
+                                          clarity=5, meme_appeal=5, is_copycat=False, red_flags=[], story_score=130, reasoning='r')
 
         class Msgs:
             async def parse(self, **kw): captured.update(kw); return Resp()

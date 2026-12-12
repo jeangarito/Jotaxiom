@@ -13,7 +13,8 @@ Category = Literal[
     'crypto_figure',          # a known crypto founder, KOL, exchange, chain event
     'celebrity_controversy',  # a famous person in a fight, scandal, viral moment
     'satire_parody',          # mocking or parodying someone or something
-    'original_meme',          # a new, original meme / character / art
+    'original_meme',          # a new, original meme / joke
+    'og_character',           # an original mascot / character / artist's drawing that can become a community symbol, no story needed
     'known_meme_revival',     # an established meme, or a revival / CTO of one
     'breaking_news',          # current news, world events
     'animal_story',           # viral animal (zoo, pet, rescue)
@@ -34,6 +35,9 @@ class NarrativeRead(BaseModel):
     virality: int = Field(description='0-10. How likely people share it, laugh at it or argue about it.')
     timeliness: int = Field(description='0-10. 10 = about something happening right now.')
     clarity: int = Field(description='0-10. 10 = you understand the token in 5 seconds.')
+    meme_appeal: int = Field(description='0-10, judged from the token image: how distinctive, likable and easy to recognise and remix '
+                                         'the character or drawing is, as a meme people could adopt as a symbol. 0 = no image or generic '
+                                         'stock/AI slop, 10 = an instantly iconic character.')
     is_copycat: bool = Field(description='True only if it copies a token that already exists or reuses the same post as other tokens.')
     red_flags: list[str] = Field(description='Only serious problems: misleading or fake claims, impersonation, post unrelated to the token. '
                                              'Do NOT list normal launch traits (small account, new token, few views, meme coin risk). Usually empty.')
@@ -52,10 +56,14 @@ What makes a strong narrative (score high):
 - It mentions or involves a Bitcoin developer / early cypherpunk / Satoshi-era figure, or a major crypto figure, in a credible way.
 - Sharp satire or parody of someone well known.
 - A genuinely original meme, character or artwork with a clear joke that people will repost.
+- An original character with real meme appeal, even with NO story, news or X activity: a mascot or an artist's drawing that is
+  distinctive, likable and simple to recognise and remix, the kind a community adopts as its symbol (like the classic memecoins:
+  a frog, a dog, a chill guy). Judge it from the image. Made with care and personality, not a generic AI picture. Such tokens often
+  run on the picture alone; a strong character by itself is worth 45-70 and should not be marked low_effort.
 - Clear in 5 seconds: the name, ticker, image and post tell one coherent story.
 
 What makes it weak (score low):
-- Random words, generic animal/coin names, AI slop images with no joke, nothing to talk about.
+- Random words, generic animal/coin names, generic or AI-slop images with no character or joke, nothing to talk about.
 - A copy of a token that already exists or just ran (several tokens with the same name, or other tokens using the same X post,
   in the last 24 h is a strong sign; a translated name of the same story counts as a copy).
 - The token's own post is often from a small account that links to the real viral post (linked_source_post): judge the story
@@ -66,6 +74,7 @@ What makes it weak (score low):
 Scale for story_score (0-100): 85-100 exceptional and timely, likely to spread far; 65-84 strong; 45-64 decent but ordinary;
 25-44 weak; 0-24 no real narrative or misleading. Be strict but calibrated: most launches land between 20 and 50, and a token riding a
 real story that is spreading right now (for example a viral animal or a celebrity moment) is at least 45 even if its own post is small.
+Likewise a distinctive, likable original character with meme_appeal 7+ is at least 45 even with no story and an empty X account.
 A copy of such a story is judged lower for originality, but say is_copycat only when it really copies another token or reuses its post.
 Judge only the story; do not reward or punish views/likes (they are measured elsewhere), but you may use them as a hint of
 whether the moment is real."""
@@ -162,7 +171,7 @@ class NarrativeJudge:
         if resp.stop_reason == 'refusal' or resp.parsed_output is None:
             return None
         r = resp.parsed_output
-        for k in ('originality', 'virality', 'timeliness', 'clarity'):
+        for k in ('originality', 'virality', 'timeliness', 'clarity', 'meme_appeal'):
             setattr(r, k, max(0, min(10, getattr(r, k))))
         r.story_score = max(0, min(100, r.story_score))
         r.categories = r.categories[:3]

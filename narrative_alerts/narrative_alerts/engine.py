@@ -4,6 +4,7 @@ import asyncio, collections, logging, time
 from launch_risk.features import SUPPLY
 from . import onchain, safety as safety_mod
 from .engagement import engagement
+from .hot import HotBoard
 from .metadata import fetch_metadata
 from .narrative import build_context, fetch_image
 from .tiers import ORDER, tier_for, at_least
@@ -37,6 +38,7 @@ class Engine:
         self._load_x_posts()
         self.busy: set[str] = set()
         self.adopt_tried: dict[str, float] = {}    # orphan mint -> last on-chain lookup
+        self.hot = HotBoard(cfg, store, db)
         self.sem = asyncio.Semaphore(4)
 
     # ---------- helpers ----------
@@ -285,13 +287,19 @@ class Engine:
 
     # ---------- loop ----------
     async def run(self):
-        last_outcomes = last_adopt = 0.0
+        last_outcomes = last_adopt = last_hot = 0.0
         while True:
             try:
                 now = time.time()
                 self._ingest_names(now)
                 for m in self.candidates(now):
                     self.busy.add(m); asyncio.create_task(self._guarded(m))
+                if now - last_hot >= 10:
+                    last_hot = now
+                    try:
+                        self.hot.update(now)
+                    except Exception:
+                        log.exception('hot board update failed')
                 if now - last_adopt > 30:
                     last_adopt = now; asyncio.create_task(self._adopt_guarded(now))
                 if now - last_outcomes > 60:

@@ -73,6 +73,15 @@ Warnings (shown, not blocking): 15%+ sniped in block 0 (such tokens survived 4-5
 creator already sold, 70%+ of the first 10 buyers already sold, repeated identical trade sizes. On X: views without interaction,
 more reposts than likes, replies above likes, author account under 30 days.
 
+## Hot board (🔥)
+
+Tokens people are buying right now, whatever their narrative (an original character can run on its picture alone). Ranked by
+net SOL bought in the last 5 minutes; a token joins at 12+ different buyers and +3 SOL net and leaves under 5 buyers or +0.5 SOL,
+so the list follows the buying. The safety checks still run: fake volume, whale concentration and scam creators are marked and
+hidden by default. Each row shows its narrative tier when it has been rated. Settings: `HOT_*` in `.env.example`.
+
+![Hot board](docs/hot.png)
+
 ## Look up any token (🔍)
 
 Tap the magnifier and paste a token address, a pump.fun link or a ticker. The token page shows:

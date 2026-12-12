@@ -66,7 +66,7 @@ def tier_stats(db, hours=24):
             'note': 'Peak and end market cap during the hour after each rating, from our pump.fun recorder. Measured facts, not advice.'}
 
 
-def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None) -> FastAPI:
+def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=None) -> FastAPI:
     app = FastAPI(title='Narrative Alerts', docs_url=None, redoc_url=None)
 
     def auth(req: Request):
@@ -100,6 +100,13 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None) -> F
         tiers = [t for t in tier.split(',') if t in INFO] or None
         return {'items': db.feed(tiers, bool(include_unsafe), max(1, min(limit, 300)), since or None), 'now': time.time(),
                 'sol_usd': await market.sol_usd() if market else None}
+
+    @app.get('/api/hot')
+    async def hot_board(req: Request):
+        """Tokens being bought right now, whatever their narrative (refreshed every 10 s by the engine)."""
+        auth(req)
+        st = hot.state() if hot else {'items': [], 'updated_t': 0}
+        return {**st, 'now': time.time(), 'sol_usd': await market.sol_usd() if market else None}
 
     @app.get('/api/lookup/{mint}')
     async def lookup(mint: str, req: Request):
@@ -180,7 +187,7 @@ async def run(cfg: Config):
     market = Market(client)
     engine = Engine(cfg, store, db, client, XSource(client, cfg.fxtwitter_base, cfg.x_bearer_token), NarrativeJudge(cfg.anthropic_model, cfg.anthropic_effort),
                     notifier, market)
-    app = create_app(cfg, db, notifier, store, market)
+    app = create_app(cfg, db, notifier, store, market, engine.hot)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level='warning'))
     log.info('web app on http://%s:%s | pump.fun via %s | model %s | alerts from tier %s', cfg.host, cfg.port, cfg.ws_url.split('?')[0],
              cfg.anthropic_model, cfg.alert_min_tier)

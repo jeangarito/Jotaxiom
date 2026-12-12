@@ -39,6 +39,15 @@ class DB:
     def set_outcome(self, eval_id, outcome):
         self._q('UPDATE evals SET outcome = ? WHERE id = ?', (json.dumps(outcome), eval_id))
 
+    def latest_rated(self, mints):
+        """mint -> {tier, score} of its latest rating, for the mints given."""
+        mints = list(mints)
+        if not mints:
+            return {}
+        rows = self._q(f"""SELECT mint, tier, score FROM evals WHERE id IN (SELECT MAX(id) FROM evals WHERE status = 'rated'
+            AND mint IN ({','.join('?' * len(mints))}) GROUP BY mint)""", mints)
+        return {m: {'tier': t, 'score': s} for m, t, s in rows}
+
     def last_rated_score(self, mint):
         r = self._q("SELECT score FROM evals WHERE mint = ? AND status = 'rated' ORDER BY id DESC LIMIT 1", (mint,))
         return r[0][0] if r else None
