@@ -166,7 +166,8 @@ function card(ev) {
     <div class="row" style="margin-bottom:8px">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}</div>
     <div class="meta">
       ${x.kind === 'tweet' ? `<span>𝕏 <b>${fmt(x.views)}</b> views · <b>${fmt(x.likes)}</b> likes · <b>${fmt(x.reposts)}</b> reposts · <b>${fmt(x.replies)}</b> replies</span>` : ''}
-      <span><b>${mcUsd(m.mc_sol, ev)}</b> MC</span><span>${ago(ev.evaluated_t)} ago</span>
+      <span><b>${mcUsd(m.mc_sol, ev)}</b> MC</span>
+      ${ev.created_t ? `<span>launched <b>${ago(ev.created_t)}</b> ago</span>` : ''}<span>rated ${ago(ev.evaluated_t)} ago${m.age_s ? ` (at ${Math.round(m.age_s / 60)} min old)` : ''}</span>
       ${ev.safety_passed ? `<span class="good">✓ safety</span>` : `<span class="bad">✗ ${esc(nice((fails[0] || {}).code))}</span>`}
       ${warns.length ? `<span class="warn">⚠ ${esc(warns.map(w => nice(w.code)).join(', '))}</span>` : ''}
     </div>${ev.safety_passed ? `<div class="foot">${pumpBtn(ev.mint, true)}</div>` : ''}</div>`;
