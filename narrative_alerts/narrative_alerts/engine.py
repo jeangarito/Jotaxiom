@@ -342,6 +342,43 @@ class Engine:
                                            'peak_x': round(peak / mc0, 2), 'now_x': round(last / mc0, 2), 'trough_x': round(trough / mc0, 2),
                                            'minutes': round(min(now - t0, OUTCOME_WINDOW_S) / 60, 1), 'final': now - t0 >= OUTCOME_WINDOW_S})
 
+    async def update_hot_outcomes(self, now):
+        """For each token that joined the Hot board: peak, lowest and last market cap in the hour after it joined (live feed;
+        after a migration to PumpSwap the last value comes from DexScreener)."""
+        calls = self.db.open_hot_calls(now - OUTCOME_WINDOW_S - 3600)
+        if not calls:
+            return
+        done, need_mk = [], []
+        for c in calls:
+            with self.store.lock:
+                L = [x for x in (self.store.trades.get(c['mint']) or []) if x['price'] > 0]; mig = self.store.migrated.get(c['mint'])
+            t0, mc0 = c['entered_t'], c['mc_sol']
+            after = [x for x in L if t0 < x['t'] <= t0 + OUTCOME_WINDOW_S]
+            if not mc0:
+                continue
+            peak = max([mc0] + [x['price'] * SUPPLY for x in after]); trough = min([mc0] + [x['price'] * SUPPLY for x in after])
+            last = after[-1]['price'] * SUPPLY if after else mc0
+            final = now - t0 >= OUTCOME_WINDOW_S
+            o = {'peak_x': round(peak / mc0, 2), 'now_x': round(last / mc0, 2), 'trough_x': round(trough / mc0, 2),
+                 'minutes': round(min(now - t0, OUTCOME_WINDOW_S) / 60, 1), 'final': final, 'migrated': bool(mig and mig <= t0 + OUTCOME_WINDOW_S)}
+            done.append((c, o))
+            if final and o['migrated']:
+                need_mk.append(c['mint'])
+        mks = await self.market.tokens_many(need_mk) if (need_mk and self.market) else {}
+        sol = await self.market.sol_usd() if mks else None
+        for c, o in done:
+            mk = mks.get(c['mint'])
+            if mk and mk.get('mc_usd') and sol:
+                x = mk['mc_usd'] / sol / c['mc_sol']
+                o['now_x'] = round(x, 2); o['peak_x'] = round(max(o['peak_x'], x), 2); o['now_source'] = 'dexscreener'
+            self.db.set_hot_outcome(c['id'], o)
+
+    async def _hot_outcomes_guarded(self, now):
+        try:
+            await self.update_hot_outcomes(now)
+        except Exception:
+            log.exception('hot outcomes failed')
+
     # ---------- loop ----------
     async def run(self):
         last_outcomes = last_adopt = last_hot = last_quotes = last_runners = 0.0
@@ -365,6 +402,9 @@ class Engine:
                     last_adopt = now; asyncio.create_task(self._adopt_guarded(now))
                 if now - last_outcomes > 60:
                     self.update_outcomes(now); last_outcomes = now
+                    asyncio.create_task(self._hot_outcomes_guarded(now))
+                    if self.market:
+                        self.hot.sol_usd = await self.market.sol_usd()
             except asyncio.CancelledError:
                 raise
             except Exception:

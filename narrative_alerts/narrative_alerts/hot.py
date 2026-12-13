@@ -30,6 +30,7 @@ class HotBoard:
     def __init__(self, cfg, store, db):
         self.cfg, self.store, self.db = cfg, store, db
         self.members: dict[str, float] = {}       # mint -> when it joined
+        self.sol_usd = None                       # set by the engine, stored with each entry
         self.items: list[dict] = []
         self.updated_t = 0.0
 
@@ -66,8 +67,18 @@ class HotBoard:
                 hist = None
             safe = safety_mod.evaluate(L, now, creator, cfg, max(0, len(creators.get(creator, [])) - 1) if creator else 0, hist,
                                        mayhem=bool(meta.get('mayhem')))
+            new = m not in self.members
             members[m] = self.members.get(m, now)
             ev = tiers.get(m) or {}
+            if new and L[-1]['price'] > 0:       # first time on the board: remember it, to measure what it did next
+                try:
+                    self.db.add_hot_call({'mint': m, 'symbol': meta.get('symbol'), 'name': meta.get('name'), 'entered_t': now,
+                                          'mc_sol': L[-1]['price'] * 1e9, 'sol_usd': self.sol_usd, 'safe': safe['passed'],
+                                          'tier': ev.get('tier'), 'data': {'buyers': a['buyers'], 'net_buy_sol': a['net_buy_sol'],
+                                                                           'age_s': round(now - created) if created else None,
+                                                                           'fails': [f['code'] for f in safe['fails']]}})
+                except Exception:
+                    pass
             q = meta.get('quote') or L[-1].get('q')
             qi = (getattr(self.store, 'quotes', {}) or {}).get(q) or {} if q else {}
             items.append({'mint': m, 'symbol': meta.get('symbol'), 'name': meta.get('name'), 'created_t': created,

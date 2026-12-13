@@ -82,6 +82,13 @@ hidden by default. Each row shows its narrative tier when it has been rated. Set
 
 ![Hot board](docs/hot.png)
 
+### Did the Hot board work? (Results tab)
+
+Every token is recorded the first time it joins the 🔥 Buying now board (market cap at that moment, buyers, net SOL bought, whether it
+passed the safety checks). An hour later the bot records its peak, lowest and last market cap against the one at entry (after a
+move to PumpSwap, the last one from DexScreener). The Results tab shows, for safe and unsafe entries apart, how many reached 1.5x and
+2x and how many halved: the same measure as the narrative tiers, so the two signals can be compared. No Claude calls.
+
 ### Still climbing (📈, in the Hot tab)
 
 Of the tokens the bot rated in the last 24 h (`RUNNERS_HOURS`), the ones that kept going up after the rating, also after they moved

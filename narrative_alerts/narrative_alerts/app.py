@@ -74,7 +74,17 @@ def tier_stats(db, hours=24):
                     'reached_2x_pct': round(100 * sum(1 for o in fin if o['peak_x'] >= 2) / len(fin), 1) if fin else None,
                     'median_peak_x': round(statistics.median(o['peak_x'] for o in fin), 2) if fin else None,
                     'halved_pct': round(100 * sum(1 for o in fin if o['now_x'] <= 0.5) / len(fin), 1) if fin else None})
-    return {'hours': hours, 'tiers': out, 'checked': counts, 'claude': db.claude_usd(time.time() - hours * 3600),
+    hot = {}
+    if hasattr(db, 'hot_calls'):
+        calls = db.hot_calls(time.time() - hours * 3600)
+        for k, want in (('safe', True), ('unsafe', False)):
+            cs = [c for c in calls if c['safe'] == want]; fin = [c['outcome'] for c in cs if (c['outcome'] or {}).get('final')]
+            hot[k] = {'entered': len(cs), 'outcomes_1h': len(fin),
+                      'reached_1_5x_pct': round(100 * sum(1 for o in fin if o['peak_x'] >= 1.5) / len(fin), 1) if fin else None,
+                      'reached_2x_pct': round(100 * sum(1 for o in fin if o['peak_x'] >= 2) / len(fin), 1) if fin else None,
+                      'median_peak_x': round(statistics.median(o['peak_x'] for o in fin), 2) if fin else None,
+                      'halved_pct': round(100 * sum(1 for o in fin if o['now_x'] <= 0.5) / len(fin), 1) if fin else None}
+    return {'hours': hours, 'tiers': out, 'checked': counts, 'claude': db.claude_usd(time.time() - hours * 3600), 'hot': hot,
             'note': 'Peak and end market cap during the hour after each rating, from our pump.fun recorder. Measured facts, not advice.'}
 
 

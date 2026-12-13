@@ -16,6 +16,9 @@ class DB:
         CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, sub TEXT, min_tier TEXT, created_t REAL);
         CREATE TABLE IF NOT EXISTS tg_chats (chat_id TEXT PRIMARY KEY, min_tier TEXT, created_t REAL);
         CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+        CREATE TABLE IF NOT EXISTS hot_calls (id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT UNIQUE, symbol TEXT, name TEXT,
+            entered_t REAL, mc_sol REAL, sol_usd REAL, safe INTEGER, tier TEXT, data TEXT, outcome TEXT);
+        CREATE INDEX IF NOT EXISTS hot_calls_t ON hot_calls(entered_t);
         ''')
 
     def _q(self, sql, args=()):
@@ -43,6 +46,28 @@ class DB:
     def rated_since(self, since):
         """Every rating made after `since`, oldest first."""
         return [self._row(r) for r in self._q("SELECT * FROM evals WHERE status = 'rated' AND evaluated_t > ? ORDER BY id", (since,))]
+
+    # Hot board entries: the first time each token joined the board, and what its market cap did in the next hour
+    def add_hot_call(self, row: dict) -> bool:
+        with self.lock:
+            cur = self.db.execute('''INSERT OR IGNORE INTO hot_calls (mint, symbol, name, entered_t, mc_sol, sol_usd, safe, tier, data)
+                VALUES (?,?,?,?,?,?,?,?,?)''', (row['mint'], row.get('symbol'), row.get('name'), row['entered_t'], row.get('mc_sol'),
+                                               row.get('sol_usd'), int(bool(row.get('safe'))), row.get('tier'),
+                                               json.dumps(row.get('data') or {}, ensure_ascii=False)))
+            return cur.rowcount > 0
+
+    def open_hot_calls(self, since):
+        rows = self._q('''SELECT id, mint, entered_t, mc_sol, outcome FROM hot_calls WHERE entered_t > ?
+            AND (outcome IS NULL OR outcome NOT LIKE '%"final": true%')''', (since,))
+        return [{'id': r[0], 'mint': r[1], 'entered_t': r[2], 'mc_sol': r[3], 'outcome': json.loads(r[4]) if r[4] else None} for r in rows]
+
+    def set_hot_outcome(self, call_id, outcome):
+        self._q('UPDATE hot_calls SET outcome = ? WHERE id = ?', (json.dumps(outcome), call_id))
+
+    def hot_calls(self, since):
+        rows = self._q('SELECT mint, symbol, entered_t, mc_sol, sol_usd, safe, tier, outcome FROM hot_calls WHERE entered_t > ? ORDER BY entered_t DESC', (since,))
+        return [{'mint': r[0], 'symbol': r[1], 'entered_t': r[2], 'mc_sol': r[3], 'sol_usd': r[4], 'safe': bool(r[5]), 'tier': r[6],
+                 'outcome': json.loads(r[7]) if r[7] else None} for r in rows]
 
     def latest_rated(self, mints):
         """mint -> {tier, score} of its latest rating, for the mints given."""

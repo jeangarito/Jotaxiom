@@ -409,7 +409,15 @@ async function renderStats() {
       ${s.tiers.map(t => `<tr><td><span class="pill" style="--c:${t.color}">${esc(t.label.replace(' narrative', ''))}</span></td><td>${t.passed_safety}</td><td>${t.outcomes_1h}</td>
         <td>${t.reached_2x_pct == null ? '–' : t.reached_2x_pct + '%'}</td><td>${t.median_peak_x == null ? '–' : t.median_peak_x + 'x'}</td>
         <td>${t.halved_pct == null ? '–' : t.halved_pct + '%'}</td></tr>`).join('')}</table>
-      <p class="note">${esc(s.note)} "Reached 2x": peak market cap at least double the market cap at the moment of the rating. "Halved": half or less one hour later.</p></div>`;
+      <p class="note">${esc(s.note)} "Reached 2x": peak market cap at least double the market cap at the moment of the rating. "Halved": half or less one hour later.</p></div>
+    ${s.hot && s.hot.safe ? `<div class="panel"><h3>Did the Hot board work?</h3>
+      <table><tr><th></th><th>Joined</th><th>Measured</th><th>Reached 1.5x</th><th>Reached 2x</th><th>Median peak</th><th>Halved</th></tr>
+      ${[['safe', '✓ Passed safety'], ['unsafe', '✗ Failed safety']].map(([k, l]) => { const h = s.hot[k] || {};
+        return `<tr><td>${l}</td><td>${h.entered || 0}</td><td>${h.outcomes_1h || 0}</td><td>${h.reached_1_5x_pct == null ? '–' : h.reached_1_5x_pct + '%'}</td>
+        <td>${h.reached_2x_pct == null ? '–' : h.reached_2x_pct + '%'}</td><td>${h.median_peak_x == null ? '–' : h.median_peak_x + 'x'}</td>
+        <td>${h.halved_pct == null ? '–' : h.halved_pct + '%'}</td></tr>`; }).join('')}</table>
+      <p class="note">Every token the first time it joined the 🔥 Buying now board, and its market cap in the next hour, compared with the market cap
+      when it joined (after a move to PumpSwap, the end value comes from DexScreener). Measured facts, not advice.</p></div>` : ''}`;
 }
 
 function renderSettings() {
