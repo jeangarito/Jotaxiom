@@ -111,6 +111,16 @@ About half of pump.fun launches are in mayhem mode: pump.fun's own agent buys an
 virtual SOL than the standard 30. They are on the Hot board and in lookups (with a "mayhem mode" warning). By default they are not
 sent to Claude, to keep reading costs down; set `RATE_MAYHEM=true` to rate them too, or `BLOCK_MAYHEM=true` to drop them everywhere (never rated, never on the Hot board).
 
+## Stonk.fun coins
+
+Besides pump.fun, the bot follows Stonk.fun (`STONK=true`), a launchpad built on Raydium LaunchLab whose coins are paired with
+FRONTIER or tokenized stocks. It listens to every launch and curve trade that mentions Stonk.fun's platform account, reads each new
+coin's pool once (mint, quote token, supply) and each trade's signer (one `getTransaction`, on `STONK_RPC_URL`, the public RPC by
+default; Stonk.fun does a few trades a minute). Prices go through the same quote pricing as above, so Stonk coins get the same
+safety checks, rating, alerts, Hot board and Still climbing. They are marked "Stonk.fun"; their button says "See on Stonk" and
+opens `STONK_LINK` (DexScreener by default), and the pump referral note is not shown for them. Coins already trading when the
+app starts are picked up like missed pump.fun launches.
+
 ## Look up any token (🔍)
 
 Tap the magnifier and paste a token address, a pump.fun link or a ticker. The token page shows:

@@ -159,8 +159,11 @@ function toast(html, color) { const t = $('#toast'); t.innerHTML = html; t.style
 // Neutral icon on purpose: pump.fun's trademark guidelines require permission to use their logo.
 const PUMP_LOGO = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#052e16" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
   <path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>`;
-function pumpUrl(mint) { const l = (S.cfg && S.cfg.pump_link) || 'https://pump.fun/coin/{mint}'; return l.replace('{mint}', mint); }
-function pumpBtn(mint, small) { return `<a class="pumpbtn${small ? ' small' : ''}" href="${esc(pumpUrl(mint))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${PUMP_LOGO}See on pump</a>`; }
+// lp: 'stonk' for Stonk.fun coins (their own link, no pump referral), anything else = pump.fun
+function pumpUrl(mint, lp) { const l = lp === 'stonk' ? ((S.cfg && S.cfg.stonk_link) || 'https://dexscreener.com/solana/{mint}')
+  : ((S.cfg && S.cfg.pump_link) || 'https://pump.fun/coin/{mint}'); return l.replace('{mint}', mint); }
+function pumpBtn(mint, small, lp) { return `<a class="pumpbtn${small ? ' small' : ''}" href="${esc(pumpUrl(mint, lp))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${PUMP_LOGO}See on ${lp === 'stonk' ? 'Stonk' : 'pump'}</a>`; }
+function lpTag(lp) { return lp === 'stonk' ? '<span class="pill" style="--c:#f59e0b">Stonk.fun</span>' : ''; }
 
 function quoteTag(q) {    // coin paired with USDC, a tokenized stock or another coin instead of SOL
   if (!q || !q.mint) return '';
@@ -176,14 +179,14 @@ function card(ev) {
     <div class="row">${tierPill(ev.tier)}<span class="sym">$${esc(ev.symbol)}</span><span class="name">${esc(ev.name)}</span>
       <span class="score">${Math.round(ev.score)}<small>/100</small></span></div>
     <div class="summary">${esc(n.summary)}</div>
-    <div class="row" style="margin-bottom:8px">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}${quoteTag(d.quote)}</div>
+    <div class="row" style="margin-bottom:8px">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}${quoteTag(d.quote)}${lpTag(d.launchpad)}</div>
     <div class="meta">
       ${x.kind === 'tweet' ? `<span>𝕏 <b>${fmt(x.views)}</b> views · <b>${fmt(x.likes)}</b> likes · <b>${fmt(x.reposts)}</b> reposts · <b>${fmt(x.replies)}</b> replies</span>` : ''}
       <span><b>${mcUsd(m.mc_sol, ev)}</b> MC</span>
       ${ev.created_t ? `<span>launched <b>${ago(ev.created_t)}</b> ago</span>` : ''}<span>rated ${ago(ev.evaluated_t)} ago${m.age_s ? ` (at ${Math.round(m.age_s / 60)} min old)` : ''}</span>
       ${ev.safety_passed ? `<span class="good">✓ safety</span>` : `<span class="bad">✗ ${esc(nice((fails[0] || {}).code))}</span>`}
       ${warns.length ? `<span class="warn">⚠ ${esc(warns.map(w => nice(w.code)).join(', '))}</span>` : ''}
-    </div>${ev.safety_passed ? `<div class="foot">${pumpBtn(ev.mint, true)}</div>` : ''}</div>`;
+    </div>${ev.safety_passed ? `<div class="foot">${pumpBtn(ev.mint, true, (ev.data || {}).launchpad)}</div>` : ''}</div>`;
 }
 
 async function loadFeed(silent) {
@@ -219,8 +222,9 @@ const STATUS = { rated: 'Rated', blocked: 'Blocked by the safety checks', no_x_l
 function timeline(res) {
   const evs = [...res.evals].reverse(), seen = res.seen, mk = res.market || {};
   const launched = (evs[0] || {}).created_t || (seen || {}).launched_t || null;
+  const lp = ((evs[0] || {}).data || {}).launchpad || (seen || {}).launchpad;
   const rows = [];
-  if (launched) rows.push(`<li><span class="when">${when(launched)}</span><span class="what"><b>Launched on pump.fun</b> <span class="note">${ago(launched)} ago</span></span></li>`);
+  if (launched) rows.push(`<li><span class="when">${when(launched)}</span><span class="what"><b>Launched on ${lp === 'stonk' ? 'Stonk.fun' : 'pump.fun'}</b> <span class="note">${ago(launched)} ago</span></span></li>`);
   evs.forEach(e => {
     const m = ((e.data || {}).safety || {}).metrics || {}, f = (((e.data || {}).safety || {}).fails || [])[0];
     const after = launched ? ` <span class="note">· ${dur(e.evaluated_t - launched)} after launch</span>` : '';
@@ -266,11 +270,11 @@ async function renderToken(mint) {
     <br><span class="note">The bot has not seen it and there is no market data for it.</span></div>`; return; }
   const t = (ev && S.tiers[ev.tier]) || { color: '#64748b' }, d = (ev || {}).data || {}, n = d.narrative || {}, x = d.x || {}, sf = d.safety || {},
         m = sf.metrics || {}, v = m.volume_10m || {}, en = d.engagement || {}, o = (rated || {}).outcome, a = x.author || {};
-  const pumpOk = !ev || sf.passed !== false;
+  const pumpOk = !ev || sf.passed !== false, lp = d.launchpad || seen.launchpad;
   $('#view').innerHTML = `
     <div class="card" style="--c:${t.color};cursor:default">
       <div class="row">${rated ? tierPill(rated.tier) : `<span class="pill" style="--c:#64748b">${ev ? esc(STATUS[ev.status] || nice(ev.status)) : 'Not checked by the bot'}</span>`}
-        <span class="sym">$${esc(sym)}</span><span class="name">${esc(name)}</span>${quoteTag(d.quote || seen.quote)}
+        <span class="sym">$${esc(sym)}</span><span class="name">${esc(name)}</span>${quoteTag(d.quote || seen.quote)}${lpTag(lp)}
         ${rated ? `<span class="score">${Math.round(rated.score)}<small>/100</small></span>` : ''}</div>
       ${n.summary ? `<div class="summary">${esc(n.summary)}</div>` : ''}
       ${rated ? `<div class="row">${(n.categories || []).map(c => `<span class="tag">${esc(nice(c))}</span>`).join('')}
@@ -310,11 +314,11 @@ async function renderToken(mint) {
       ${kv(o.final ? 'After 1 hour' : 'Latest', `${o.now_x}x · ${mcUsd(o.mc_now_sol, rated)}`, o.now_x < 1 ? 'bad' : 'good')}
       ${kv('Lowest', o.trough_x + 'x')}</div></div>` : ''}
     <div class="panel"><div class="links">
-      ${pumpOk ? pumpBtn(mint) : ''}
+      ${pumpOk ? pumpBtn(mint, false, lp) : ''}
       <a class="btn ghost" href="https://dexscreener.com/solana/${esc(mint)}" target="_blank" rel="noopener">DexScreener</a>
       ${x.url ? `<a class="btn ghost" href="${esc(x.url)}" target="_blank" rel="noopener">Open on X</a>` : ''}
       <button class="btn ghost" id="copy">Copy address</button></div>
-      ${pumpOk && S.cfg.pump_ref_code ? `<p class="note">New to pump? In the pump mobile app, enter code <b>${esc(S.cfg.pump_ref_code)}</b>
+      ${pumpOk && lp !== 'stonk' && S.cfg.pump_ref_code ? `<p class="note">New to pump? In the pump mobile app, enter code <b>${esc(S.cfg.pump_ref_code)}</b>
         within 24 h and before your first purchase. Disclosure: this is my referral code and I may receive a reward if you use it.
         Not affiliated with pump.fun.</p>` : ''}
       <p class="mono">${esc(mint)}</p><p class="note">${ev ? `Last checked ${when(ev.evaluated_t)} · ` : ''}alerts are facts, not financial advice.</p></div>`;
@@ -351,14 +355,14 @@ async function renderClimbing(silent) {
   const row = (i, k) => `<div class="hot${i.safe ? '' : ' unsafe'}" onclick="location.hash='#/token/${i.mint}'">
       <div class="rank">${k + 1}</div>
       <div class="row" style="gap:8px"><span class="sym">$${esc(i.symbol)}</span><span class="name">${esc(i.name)}</span>
-        ${i.tier ? tierPill(i.tier) : ''}</div>
+        ${i.tier ? tierPill(i.tier) : ''}${lpTag(i.launchpad)}</div>
       <div class="net">${i.x}x<div class="note" style="font-weight:400;font-size:11px">since rated</div></div>
       <div class="sub"><span><b>${usd(i.mc_usd)}</b> MC now</span><span>${usd(i.mc_at_rating_usd)} when rated ${ago(i.rated_t)} ago</span>
         <span>best ${i.peak_x}x</span></div>
       <div class="sub"><span>${pct((i.change_pct || {}).m5)} 5m</span><span>${pct((i.change_pct || {}).h1)} 1h</span>
         <span>${i.on_curve ? 'on the pump.fun curve' : 'on ' + esc(i.dex === 'pumpswap' ? 'PumpSwap' : i.dex || 'a DEX')}</span>
         ${i.liquidity_usd ? `<span>${usd(i.liquidity_usd)} liquidity</span>` : ''}<span>on board ${dur(i.on_board_s)}</span>
-        ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true)}</span>` : '<span class="bad">✗ failed safety</span>'}</div></div>`;
+        ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true, i.launchpad)}</span>` : '<span class="bad">✗ failed safety</span>'}</div></div>`;
   $('#view').innerHTML = hotTabs('climbing') + `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens the bot rated in the
       last ${rules.hours || 24} h that kept going up after the rating, also after moving to PumpSwap. A token joins at ${rules.enter_x}x its market
       cap at the rating while still rising over the last hour, and leaves under ${rules.stay_x}x or ${rules.max_drawdown_pct}% below its best on the
@@ -379,14 +383,14 @@ async function renderHot(silent) {
   const row = (i, k) => `<div class="hot${i.safe ? '' : ' unsafe'}" onclick="location.hash='#/token/${i.mint}'">
       <div class="rank">${k + 1}</div>
       <div class="row" style="gap:8px"><span class="sym">$${esc(i.symbol)}</span><span class="name">${esc(i.name)}</span>
-        ${i.tier ? tierPill(i.tier) : '<span class="tag">not rated</span>'}${quoteTag(i.quote)}</div>
+        ${i.tier ? tierPill(i.tier) : '<span class="tag">not rated</span>'}${quoteTag(i.quote)}${lpTag(i.launchpad)}</div>
       <div class="net">+${p ? usd(i.net_buy_sol * p) : i.net_buy_sol + ' SOL'}<div class="note" style="font-weight:400;font-size:11px">net bought ${win} min</div></div>
       <div class="sub"><span><b>${mcUsd(i.mc_sol)}</b> MC</span><span>${pct(i.change_pct)} ${win}m</span>
         <span><b>${i.buyers}</b> buyers · ${i.buys} buys / ${i.sells} sells</span>
         <span>launched ${i.age_s != null ? dur(i.age_s) : '?'} ago</span><span>on board ${dur(i.on_board_s)}</span></div>
       <div class="sub">${i.safe ? '<span class="good">✓ safety</span>' : `<span class="bad">✗ ${esc(i.fails[0] || 'unsafe')}</span>`}
         ${i.warnings.length ? `<span class="warn">⚠ ${esc(i.warnings.map(nice).join(', '))}</span>` : ''}
-        ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true)}</span>` : ''}</div></div>`;
+        ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true, i.launchpad)}</span>` : ''}</div></div>`;
   $('#view').innerHTML = hotTabs('buying') + `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens people are buying right now, whatever
       their narrative, ranked by net buying in the last ${win} minutes. A token joins at ${rules.enter_buyers}+ buyers and
       +${rules.enter_net_sol} SOL net, and leaves when it drops under ${rules.stay_buyers} buyers or +${rules.stay_net_sol} SOL. Safety checks

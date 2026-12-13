@@ -1,7 +1,7 @@
 """Live store: listens to pump.fun on a Solana websocket (logsSubscribe) and keeps the last hours of every token in memory, with the
 same interface as Dataset, so report() works live. Memory-bounded; duplicate transactions ignored; disconnections recorded as gaps."""
-import asyncio, collections, json, threading, time
-from .events import PUMP_PROGRAM, events_from_logs
+import asyncio, base64, collections, json, threading, time
+from .events import PUMP_PROGRAM, WSOL, events_from_logs, launchlab_events_from_logs, ll_parse_pool, STONK_PLATFORM
 from .stats import HourlyStats, WINDOW_S
 from .creators import CreatorDB
 
@@ -15,6 +15,7 @@ class LiveStore:
         self._creators = collections.defaultdict(list); self._seen = collections.OrderedDict()
         self.orphan_creator = {}   # creator from trade events, for tokens whose CreateEvent was missed (disconnection, restart)
         self.orphan_mayhem = set()
+        self.orphan_launchpad = {}   # mint -> 'stonk' for orphan coins of another launchpad
         # coins paired with a token other than SOL (USDC, a tokenized stock, another coin): their trades come in that token.
         # quotes[mint] = {'symbol', 'decimals', 'sol': SOL per whole quote token}, filled by whoever knows prices (set_quote);
         # until then their trades are kept unpriced (sol 0, sol_curve False) and priced when the quote's price arrives.
@@ -92,6 +93,46 @@ class LiveStore:
             q = L[-1].get('q') if L else None
         return (q, self.quotes.get(q) or {}) if q else (None, None)
 
+    # ---------- other launchpads (Raydium LaunchLab: Stonk.fun) ----------
+    def add_launchlab(self, kind, e, pool, t, slot=None, wallet=None, launchpad='stonk'):
+        """One LaunchLab event, with its pool account already read (mint, quote, decimals). Prices are kept on the same scale as
+        pump.fun's (market cap in SOL / 1B), so everything downstream works unchanged."""
+        m = pool['mint']; q = pool['quote_mint']; bdec = 10 ** pool['base_decimals']
+        supply = (pool.get('supply') or 10 ** 9 * bdec) / bdec
+        with self.lock:
+            self.last_msg = t
+            if kind == 'C':
+                if m in self.created: return 0
+                self.created[m] = t; self.trades.setdefault(m, [])
+                self.meta[m] = {'name': e['name'], 'symbol': e['symbol'], 'uri': e['uri'], 'creator': e['creator'], 'launchpad': launchpad,
+                                'pool': e['pool']}
+                if q != WSOL: self.meta[m]['quote'] = q; self.quote_seen[q] = t
+                self.orphan_creator.pop(m, None); self.orphan_launchpad.pop(m, None)
+                self._creators[e['creator']].append((t, m)); self._pending.append((t, m))
+                self._prune(t); return 1
+            if e.get('status'): self.migrated.setdefault(m, t)
+            buy = e['side'] == 'buy'
+            qamt = e['amount_in'] if buy else e['amount_out']; tok = (e['amount_out'] if buy else e['amount_in']) / bdec
+            vq = e['virtual_quote'] + e['real_quote_after']
+            vtok = (e['virtual_base'] - e['real_base_after']) / bdec * 1e9 / supply     # scaled to a 1B supply
+            if vtok <= 0: return 0
+            L = self.trades.setdefault(m, [])
+            if m not in self.created:
+                self.orphan_creator[m] = pool.get('creator'); self.orphan_launchpad[m] = launchpad
+            x = {'t': t, 'slot': slot, 'wallet': wallet or '?', 'side': e['side'], 'tokens': tok, 'rtok': (e['total_base_sell'] - e['real_base_after']) / bdec}
+            if q == WSOL:
+                x.update(sol=qamt / 1e9, price=vq / 1e9 / vtok, sol_curve=True)
+            else:
+                self.quote_seen[q] = t
+                if m in self.meta: self.meta[m].setdefault('quote', q)
+                x.update(sol=0.0, price=0.0, sol_curve=False, q=q, q_raw=qamt, vq_raw=vq, vtok=vtok)
+                self._price(x, self.quotes.get(q))
+            L.append(x)
+            if slot is not None and len(L) > 1 and (L[-2].get('slot') or 0) > slot:      # lookups finish out of order
+                L.sort(key=lambda y: (y.get('slot') or 0, y['t']))
+            self._prune(t)
+            return 1
+
     def _finalize(self, now):
         while self._pending and self._pending[0][0] <= now - WINDOW_S:
             tc, m = self._pending.popleft()
@@ -115,7 +156,7 @@ class LiveStore:
         for q in [q for q, t in self.quote_seen.items() if t < cut]: self.quote_seen.pop(q, None)
 
     def _drop(self, m):
-        self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None); self.orphan_creator.pop(m, None); self.orphan_mayhem.discard(m)
+        self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None); self.orphan_creator.pop(m, None); self.orphan_mayhem.discard(m); self.orphan_launchpad.pop(m, None)
 
     def creators(self):
         """Real creator from the CreateEvent (not the first buyer). Includes tokens already pruned (last 24 h kept as (t, mint))."""
@@ -165,3 +206,82 @@ async def listen(store, url, log=print, silence_s=20.0):
             log(f'connection to {name} lost: {type(e).__name__}; retry in {backoff:g} s')
         with store.lock: store.gaps.append(time.time())
         await asyncio.sleep(backoff); backoff = min(backoff * 2, 15.0)
+
+
+async def _rpc(client, url, method, params, tries=3):
+    for i in range(tries):
+        try:
+            r = await client.post(url, json={'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}, timeout=15)
+            if r.status_code == 200:
+                res = r.json().get('result')
+                if res is not None: return res
+        except Exception:
+            pass
+        await asyncio.sleep(1.0 + i * 1.5)
+    return None
+
+
+async def listen_launchlab(store, ws_url, rpc_url, platform=STONK_PLATFORM, launchpad='stonk', log=print, silence_s=300.0, workers=3):
+    """Follows one launchpad built on Raydium LaunchLab (logsSubscribe on its platform_config account, which every launch and
+    curve trade of that launchpad mentions). LaunchLab events carry neither the mint nor the trader, so each new pool is read once
+    (getAccountInfo) and each successful trade costs one getTransaction for its signer. Stonk.fun does a few trades a minute."""
+    import httpx, websockets
+    name = ws_url.split('?')[0]; backoff = 1.0; queue = asyncio.Queue(maxsize=5000); pools = {}
+
+    async def pool_info(client, pool):
+        if pool in pools: return pools[pool]
+        acc = await _rpc(client, rpc_url, 'getAccountInfo', [pool, {'encoding': 'base64', 'commitment': 'confirmed'}])
+        info = None
+        try:
+            if acc and acc.get('value'): info = ll_parse_pool(base64.b64decode(acc['value']['data'][0]))
+        except Exception:
+            info = None
+        if info is not None and info['platform_config'] != platform: info = False      # another launchpad's pool
+        if info is not None: pools[pool] = info
+        if len(pools) > 20000:
+            for k in list(pools)[:5000]: pools.pop(k, None)
+        return info
+
+    async def signer(client, sig):
+        tx = await _rpc(client, rpc_url, 'getTransaction', [sig, {'encoding': 'json', 'maxSupportedTransactionVersion': 1, 'commitment': 'confirmed'}], tries=4)
+        try: return tx['transaction']['message']['accountKeys'][0]
+        except Exception: return None
+
+    async def work(client):
+        while True:
+            t, slot, sig, evs = await queue.get()
+            try:
+                wallet = None
+                for kind, e in evs:
+                    pool = await pool_info(client, e['pool'])
+                    if not pool: continue
+                    if kind == 'T' and wallet is None: wallet = await signer(client, sig) or '?'
+                    store.add_launchlab(kind, e, pool, t, slot, wallet, launchpad)
+            except Exception as ex:
+                log(f'{launchpad}: event skipped ({type(ex).__name__})')
+
+    async with httpx.AsyncClient() as client:
+        tasks = [asyncio.create_task(work(client)) for _ in range(workers)]
+        try:
+            while True:
+                try:
+                    async with websockets.connect(ws_url, max_size=None, ping_interval=20, ping_timeout=30, open_timeout=20) as ws:
+                        await ws.send(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'logsSubscribe', 'params': [{'mentions': [platform]}, {'commitment': 'confirmed'}]}))
+                        log(f'{launchpad}: connected to {name}'); backoff = 1.0
+                        while True:
+                            raw = await asyncio.wait_for(ws.recv(), silence_s)
+                            try: msg = json.loads(raw)
+                            except Exception: continue
+                            if msg.get('method') != 'logsNotification': continue
+                            p = msg['params']['result']; v = p.get('value') or {}
+                            if v.get('err') is not None: continue
+                            evs = launchlab_events_from_logs(v.get('logs'))
+                            if evs and not queue.full():
+                                queue.put_nowait((time.time(), (p.get('context') or {}).get('slot'), v.get('signature'), evs))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    log(f'{launchpad}: connection to {name} lost: {type(e).__name__}; retry in {backoff:g} s')
+                await asyncio.sleep(backoff); backoff = min(backoff * 2, 15.0)
+        finally:
+            for k in tasks: k.cancel()

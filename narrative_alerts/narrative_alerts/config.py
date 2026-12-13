@@ -90,6 +90,12 @@ class Config:
     pump_link: str = field(default_factory=lambda: _s('PUMP_LINK', 'https://pump.fun/coin/{mint}'))
     pump_ref_code: str = field(default_factory=lambda: _s('PUMP_REF_CODE', 'jotax5'))
 
+    # Stonk.fun (a launchpad on Raydium LaunchLab; coins paired with FRONTIER or tokenized stocks): followed next to pump.fun.
+    stonk: bool = field(default_factory=lambda: _b('STONK', True))
+    # LaunchLab events carry no mint and no trader: one getAccountInfo per new coin and one getTransaction per trade (a few a minute).
+    stonk_rpc_url: str = field(default_factory=lambda: _s('STONK_RPC_URL', 'https://api.mainnet-beta.solana.com'))
+    stonk_link: str = field(default_factory=lambda: _s('STONK_LINK', 'https://dexscreener.com/solana/{mint}'))
+
     # alerts
     alert_min_tier: str = field(default_factory=lambda: _s('ALERT_MIN_TIER', 'high'))
     telegram_bot_token: str = field(default_factory=lambda: _s('TELEGRAM_BOT_TOKEN'))
@@ -104,5 +110,5 @@ class Config:
     host: str = field(default_factory=lambda: _s('HOST', '127.0.0.1'))
     port: int = field(default_factory=lambda: _i('PORT', 8090))
 
-    def pump_url(self, mint: str) -> str:
-        return self.pump_link.replace('{mint}', mint)
+    def pump_url(self, mint: str, launchpad: str | None = None) -> str:
+        return (self.stonk_link if launchpad == 'stonk' else self.pump_link).replace('{mint}', mint)

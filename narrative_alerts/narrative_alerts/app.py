@@ -53,12 +53,13 @@ def seen_by_feed(store, mint, cfg, now, sol_usd=None):
             why.append(f'Past the first {int(cfg.max_age_s // 60)} minutes, the window the bot checks.')
         if q and unpriced:
             why.append(f'Trades against {qsym}, not SOL: waiting for its price to count them.')
-        elif not q and L and not all(x.get('sol_curve', True) for x in L[:5]):
+        elif not q and not meta.get('launchpad') and L and not all(x.get('sol_curve', True) for x in L[:5]):
             why.append('Not a standard pump.fun SOL curve.')
     return {'launched_t': tc, 'name': meta.get('name'), 'symbol': meta.get('symbol'), 'creator': meta.get('creator'),
             'trades': len(L), 'buyers': buyers, 'first_trade_t': L[0]['t'] if L else None, 'last_trade_t': L[-1]['t'] if L else None,
             'mc_sol': round(mc, 2) if mc else None, 'peak_mc_sol': round(peak, 2) if peak else None, 'migrated_t': mig,
-            'quote': quote, 'why_not_checked': why}
+            'quote': quote, 'launchpad': meta.get('launchpad') or (getattr(store, 'orphan_launchpad', {}) or {}).get(mint) or 'pump',
+            'why_not_checked': why}
 
 
 def tier_stats(db, hours=24):
@@ -114,7 +115,7 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
     async def config(req: Request):
         return {'tiers': [INFO[k] for k in ORDER], 'alert_min_tier': cfg.alert_min_tier, 'vapid_public_key': cfg.vapid_public_key or None,
                 'needs_key': bool(cfg.admin_token), 'telegram': bool(cfg.telegram_bot_token),
-                'pump_link': cfg.pump_link, 'pump_ref_code': cfg.pump_ref_code}
+                'pump_link': cfg.pump_link, 'pump_ref_code': cfg.pump_ref_code, 'stonk_link': cfg.stonk_link if cfg.stonk else None}
 
     @app.get('/api/feed')
     async def feed(req: Request, tier: str = '', include_unsafe: int = 0, limit: int = 100, since: float = 0):
@@ -202,7 +203,7 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
 
 async def run(cfg: Config):
     import uvicorn
-    from launch_risk.live import LiveStore, listen
+    from launch_risk.live import LiveStore, listen, listen_launchlab
     from .engine import Engine
     from .narrative import NarrativeJudge
     from .notify import Notifier, telegram_commands
@@ -220,7 +221,8 @@ async def run(cfg: Config):
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level='warning'))
     log.info('web app on http://%s:%s | pump.fun via %s | model %s | alerts from tier %s', cfg.host, cfg.port, cfg.ws_url.split('?')[0],
              cfg.anthropic_model, cfg.alert_min_tier)
-    await asyncio.gather(server.serve(), listen(store, cfg.ws_url, log=log.info), engine.run(),
+    extra = [listen_launchlab(store, cfg.ws_url, cfg.stonk_rpc_url, launchpad='stonk', log=log.info)] if cfg.stonk else []
+    await asyncio.gather(server.serve(), listen(store, cfg.ws_url, log=log.info), *extra, engine.run(),
                          telegram_commands(cfg, db, notifier, client, lambda n: db.feed(limit=n)))
 
 

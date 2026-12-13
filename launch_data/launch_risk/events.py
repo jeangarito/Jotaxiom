@@ -80,3 +80,71 @@ def events_from_logs(logs):
             if e: out.append(({D_TRADE: 'T', D_CREATE: 'C', D_COMPLETE: 'M'}[d], e))
         except Exception: continue
     return out
+
+
+# ---------- Raydium LaunchLab (used by Stonk.fun and other launchpads; each launchpad has its own platform_config account) ----------
+LAUNCHLAB_PROGRAM = 'LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj'
+STONK_PLATFORM = '6BwHHDg3u1854jC8PDLXvR4spTcLNaoBxLJNGC4nTESt'      # platform_config of stonkfun.xyz (its name/web fields say so)
+LL_CREATE = bytes([151, 215, 226, 9, 118, 161, 115, 174])             # PoolCreateEvent
+LL_TRADE = bytes([189, 219, 127, 211, 78, 230, 97, 238])              # TradeEvent (same name as pump.fun's: tell them apart by program)
+LL_POOL_STATE = bytes([247, 237, 227, 245, 215, 195, 222, 70])
+
+
+def ll_parse_create(d):
+    """PoolCreateEvent body: pool_state, creator, global config, mint params (decimals, name, symbol, uri), curve params.
+    The mint itself is not in the event (only the pool): it comes from the pool account."""
+    if len(d) < 97: return None
+    r = {'pool': b58(d[0:32]), 'creator': b58(d[32:64]), 'decimals': d[96]}
+    o = 97; r['name'], o = _str(d, o); r['symbol'], o = _str(d, o); r['uri'], o = _str(d, o)
+    r['name'], r['symbol'], r['uri'] = r['name'][:60], r['symbol'][:20], r['uri'][:300]
+    if len(d) > o:
+        r['curve'] = d[o]       # 0 constant product (the one priced here), 1 fixed, 2 linear
+        if d[o] == 0 and len(d) >= o + 25:
+            r['supply'], r['total_base_sell'], r['raise'] = struct.unpack_from('<QQQ', d, o + 1)
+    return r
+
+
+def ll_parse_trade(d):
+    if len(d) < 32 + 13 * 8 + 3: return None
+    v = struct.unpack_from('<13Q', d, 32)
+    keys = ('total_base_sell', 'virtual_base', 'virtual_quote', 'real_base_before', 'real_quote_before', 'real_base_after',
+            'real_quote_after', 'amount_in', 'amount_out', 'protocol_fee', 'platform_fee', 'creator_fee', 'share_fee')
+    r = dict(zip(keys, v)); r['pool'] = b58(d[0:32])
+    o = 32 + 104; r['side'] = 'buy' if d[o] == 0 else 'sell'; r['status'] = d[o + 1]   # status 0 = on the curve, 1/2 = migrating/migrated
+    return r
+
+
+def launchlab_events_from_logs(logs):
+    """('C', create) / ('T', trade) events emitted by the LaunchLab program itself. A transaction can also touch pump.fun, whose
+    TradeEvent has the same discriminator, so the emitting program is tracked through the invoke/success lines."""
+    out, stack = [], []
+    for line in logs or ():
+        if not isinstance(line, str): continue
+        if line.startswith('Program ') and ' invoke [' in line:
+            stack.append(line.split(' ')[1]); continue
+        if line.startswith('Program ') and (line.endswith(' success') or ' failed' in line):
+            if stack: stack.pop()
+            continue
+        if not line.startswith('Program data: ') or not stack or stack[-1] != LAUNCHLAB_PROGRAM: continue
+        try: raw = base64.b64decode(line[14:])
+        except Exception: continue
+        try:
+            if raw[:8] == LL_CREATE:
+                e = ll_parse_create(raw[8:]); e and out.append(('C', e))
+            elif raw[:8] == LL_TRADE:
+                e = ll_parse_trade(raw[8:]); e and out.append(('T', e))
+        except Exception: continue
+    return out
+
+
+def ll_parse_pool(data):
+    """PoolState account -> mint, quote mint, decimals, curve numbers, platform, creator."""
+    if len(data) < 8 + 101 + 40 + 7 * 32 or data[:8] != LL_POOL_STATE: return None
+    d = data[8:]
+    r = {'status': d[9], 'base_decimals': d[10], 'quote_decimals': d[11]}
+    (r['supply'], r['total_base_sell'], r['virtual_base'], r['virtual_quote'], r['real_base'], r['real_quote'],
+     r['raise']) = struct.unpack_from('<7Q', d, 13)
+    o = 13 + 80 + 40
+    for k in ('global_config', 'platform_config', 'mint', 'quote_mint', 'base_vault', 'quote_vault', 'creator'):
+        r[k] = b58(d[o:o + 32]); o += 32
+    return r

@@ -137,12 +137,13 @@ class Engine:
                     continue
                 if len({x['wallet'] for x in L if x['side'] == 'buy'}) < cfg.min_unique_buyers or L[-1]['price'] * SUPPLY < cfg.min_mc_sol:
                     continue
-                out.append((L[0]['t'], m, (getattr(self.store, 'orphan_creator', {}) or {}).get(m)))
+                out.append((L[0]['t'], m, (getattr(self.store, 'orphan_creator', {}) or {}).get(m),
+                        (getattr(self.store, 'orphan_launchpad', {}) or {}).get(m)))
         return out[:3]
 
     async def adopt_orphans(self, now):
         cfg = self.cfg
-        for first_t, m, creator in self.orphans(now):
+        for first_t, m, creator, launchpad in self.orphans(now):
             self.adopt_tried[m] = now
             meta = await onchain.token_metadata(self.c, cfg.rpc_url, m)
             if not meta:
@@ -156,7 +157,8 @@ class Engine:
                     continue
                 self.store.created[m] = created
                 self.store.meta[m] = {**meta, 'creator': creator, 'adopted': True, 'launch_time_exact': exact,
-                                      **({'mayhem': True} if m in (getattr(self.store, 'orphan_mayhem', None) or ()) else {})}
+                                      **({'mayhem': True} if m in (getattr(self.store, 'orphan_mayhem', None) or ()) else {}),
+                                      **({'launchpad': launchpad} if launchpad else {})}
             log.info('adopted %s $%s (launch missed by the feed, %.0f min old)', m, meta['symbol'], (now - created) / 60)
         if len(self.adopt_tried) > 5000:
             for k in [k for k, t in self.adopt_tried.items() if t < now - 3600]:
@@ -176,6 +178,8 @@ class Engine:
             hist = None
         base = {'mint': mint, 'symbol': meta0.get('symbol'), 'name': meta0.get('name'), 'created_t': created_t, 'evaluated_t': now}
         q, qinfo = self.store.quote_of(mint) if hasattr(self.store, 'quote_of') else (None, None)
+        if meta0.get('launchpad'):
+            base['launchpad'] = meta0['launchpad']
         if q:
             base['quote'] = {'mint': q, 'symbol': qinfo.get('symbol'), 'name': qinfo.get('name')}
         if self.market:
