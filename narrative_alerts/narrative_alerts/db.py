@@ -238,6 +238,14 @@ class DB:
     def chats(self):
         return self._q(f'SELECT chat_id, min_tier FROM tg_chats WHERE {self._LIVE}', (time.time(),))
 
+    def chat_info(self, chat_id):
+        """(min_tier, client_id) of a chat, also when its client's access has ended; None if unknown."""
+        r = self._q('SELECT min_tier, client_id FROM tg_chats WHERE chat_id = ?', (str(chat_id),))
+        return tuple(r[0]) if r else None
+
+    def client_chats(self, cid):
+        return [r[0] for r in self._q('SELECT chat_id FROM tg_chats WHERE client_id = ?', (cid,))]
+
     # client access keys (see clients.py)
     _CL = 'id, name, key_hash, created_t, expires_t, active, last_seen_t, ips'
 

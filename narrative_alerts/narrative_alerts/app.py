@@ -137,7 +137,7 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
     @app.get('/api/config')
     async def config(req: Request):
         return {'tiers': [INFO[k] for k in ORDER], 'alert_min_tier': cfg.alert_min_tier, 'vapid_public_key': cfg.vapid_public_key or None,
-                'needs_key': bool(cfg.admin_token), 'telegram': bool(cfg.telegram_bot_token),
+                'needs_key': bool(cfg.admin_token), 'telegram': bool(cfg.telegram_bot_token), 'telegram_client_bot': cfg.telegram_client_bot_username or None,
                 'pump_link': cfg.pump_link, 'pump_ref_code': cfg.pump_ref_code, 'stonk_link': cfg.stonk_link if cfg.stonk else None}
 
     @app.get('/api/feed')

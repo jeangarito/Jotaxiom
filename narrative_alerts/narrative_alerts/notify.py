@@ -92,13 +92,19 @@ class Notifier:
                     db.add_chat(cid.strip(), cfg.alert_min_tier)
 
     async def telegram(self, chat_id, text, preview=False):
-        if not self.cfg.telegram_bot_token:
+        token = self.cfg.telegram_bot_token
+        if str(chat_id).startswith(CLIENT):          # a chat of the clients' bot
+            token, chat_id = self.cfg.telegram_client_bot_token, str(chat_id)[len(CLIENT):]
+            stored = CLIENT + chat_id
+        else:
+            stored = chat_id
+        if not token:
             return False
         try:
-            r = await self.c.post(f'https://api.telegram.org/bot{self.cfg.telegram_bot_token}/sendMessage', timeout=8.0,
+            r = await self.c.post(f'https://api.telegram.org/bot{token}/sendMessage', timeout=8.0,
                                   json={'chat_id': chat_id, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': not preview})
             if r.status_code == 403:      # the user blocked the bot
-                self.db.del_chat(chat_id)
+                self.db.del_chat(stored)
             return r.status_code == 200
         except httpx.HTTPError as e:
             log.warning('telegram error: %s', type(e).__name__); return False
@@ -165,54 +171,111 @@ HELP = ("<b>Narrative Alerts</b>\n"
         "/last — last 5 rated tokens\n/status — your settings\n/stop — no more alerts")
 
 
-async def telegram_commands(cfg, db, notifier: Notifier, client: httpx.AsyncClient, feed_fn):
-    """Long-polls the bot for commands. Only one program may poll a bot token: stop the old bot if it uses the same token."""
-    if not cfg.telegram_bot_token or not cfg.telegram_commands:
-        return
-    base = f'https://api.telegram.org/bot{cfg.telegram_bot_token}'
-    offset = int(db.get('tg_offset', '0') or 0)
+CLIENT = 'client:'     # chats of the clients' bot are stored as 'client:<chat id>' (same people can use both bots)
+
+
+async def handle_command(cfg, db, notifier, chat: str, text: str, feed_fn, client_bot: bool = False) -> bool:
+    """One Telegram command. chat is the stored chat key ('client:<id>' for the clients' bot). Returns True when the message
+    carried an access key (so the caller can delete it from the chat)."""
+    cmd, *args = text.split()
+    cmd = cmd.split('@')[0].lower()
+    send = lambda t: notifier.telegram(chat, t)
+    info = db.chat_info(chat)                          # (min_tier, client_id) even when the client's access ended
+    live = any(c == chat for c, _ in db.chats())
+    if cmd == '/start':
+        cid, ok = None, not cfg.admin_token and not client_bot
+        if args and cfg.admin_token and hmac.compare_digest(args[0], cfg.admin_token):
+            ok = True
+        elif args:
+            c = db.client_by_hash(key_hash(args[0]))
+            if c and c['active'] and c['expires_t'] > time.time():
+                ok, cid = True, c['id']
+            elif c:
+                await send('This key has expired or was disabled. Contact the seller to renew it, then send /start again.'); return True
+        if not ok:
+            await send('Welcome to <b>Narrative Alerts</b>. This bot is for subscribers: send <code>/start YOUR_KEY</code> '
+                       'with the access key you were given.'); return bool(args)
+        db.add_chat(chat, (info or (None,))[0] or cfg.alert_min_tier, cid)
+        exp = f"\nAccess until <b>{time.strftime('%b %d, %Y %H:%M UTC', time.gmtime(db.client(cid)['expires_t']))}</b>." if cid else ''
+        await send(f"✅ Alerts on. Minimum tier: <b>{INFO[(db.chat_info(chat) or (cfg.alert_min_tier,))[0]]['label']}</b>.{exp}\n"
+                   + ("<i>Your key message was deleted from this chat for safety.</i>\n" if args else '') + '\n' + HELP)
+        return bool(args)
+    if not live:
+        if info and info[1]:
+            c = db.client(info[1])
+            await send('Your access has ended' + (f" ({time.strftime('%b %d, %Y', time.gmtime(c['expires_t']))})" if c else '')
+                       + '. Contact the seller to renew it: alerts come back here automatically, no need to /start again.')
+        else:
+            await send('Send <code>/start YOUR_KEY</code> first.')
+        return False
+    if cmd == '/min' and args and args[0].lower() in ORDER:
+        db.add_chat(chat, args[0].lower()); await send(f"Minimum tier: <b>{INFO[args[0].lower()]['label']}</b>")
+    elif cmd == '/stop':
+        db.del_chat(chat); await send('Alerts off. /start YOUR_KEY to turn them back on.')
+    elif cmd == '/status':
+        mt = dict(db.chats()).get(chat); c = db.client(info[1]) if info and info[1] else None
+        await send(f"Alerts on · minimum tier <b>{INFO[mt]['label']}</b>" +
+                   (f"\nAccess until <b>{time.strftime('%b %d, %Y %H:%M UTC', time.gmtime(c['expires_t']))}</b>" if c else ''))
+    elif cmd == '/last':
+        rows = feed_fn(5)
+        await send('\n'.join(f"{INFO[r['tier']]['emoji']} ${html.escape(r['symbol'] or '')} {r['score']:.0f} — "
+                             f"{html.escape((r['data'].get('narrative') or {}).get('summary', '')[:90])}" for r in rows) or 'Nothing rated yet.')
+    else:
+        await send(HELP)
+    return False
+
+
+async def remind_expiring(cfg, db, notifier, now: float, days: float = 3):
+    """Once per access period: tell a client on Telegram that their access ends in less than `days` days."""
+    for c in db.clients():
+        left = c['expires_t'] - now
+        if not c['active'] or not 0 < left < days * 86400:
+            continue
+        k = f"tg_remind:{c['id']}:{int(c['expires_t'])}"
+        if db.get(k):
+            continue
+        db.put(k, '1')
+        for chat in db.client_chats(c['id']):
+            await notifier.telegram(chat, f"⏳ Your Narrative Alerts access ends in <b>{max(1, round(left / 86400))} day(s)</b> "
+                                          f"({time.strftime('%b %d, %Y', time.gmtime(c['expires_t']))}). Contact the seller to renew it.")
+
+
+async def _poll(cfg, db, notifier, client, feed_fn, token, offset_key, prefix, client_bot):
+    """Long-polls one bot. Only one program may poll a bot token: a 409 means another program polls this one."""
+    base = f'https://api.telegram.org/bot{token}'
+    offset = int(db.get(offset_key, '0') or 0); last_remind = 0.0
     while True:
         try:
+            if client_bot and time.time() - last_remind > 3600:
+                last_remind = time.time(); await remind_expiring(cfg, db, notifier, last_remind)
             r = await client.get(f'{base}/getUpdates', params={'offset': offset, 'timeout': 25}, timeout=35.0)
             if r.status_code == 409:
                 log.error('another program is polling this Telegram bot (409); commands paused 60 s'); await asyncio.sleep(60); continue
             for u in (r.json().get('result') or []):
-                offset = u['update_id'] + 1; db.put('tg_offset', offset)
+                offset = u['update_id'] + 1; db.put(offset_key, offset)
                 msg = u.get('message') or {}
                 text = (msg.get('text') or '').strip(); chat = str((msg.get('chat') or {}).get('id', ''))
-                if not chat or not text.startswith('/'):
+                if not chat or not text.startswith('/') or (msg.get('chat') or {}).get('type') != 'private':
                     continue
-                cmd, *args = text.split()
-                cmd = cmd.split('@')[0].lower()
-                subscribed = any(c == chat for c, _ in db.chats())
-                if cmd == '/start':
-                    cid, ok = None, not cfg.admin_token
-                    if args and cfg.admin_token and hmac.compare_digest(args[0], cfg.admin_token):
-                        ok = True
-                    elif args and cfg.admin_token:
-                        c = db.client_by_hash(key_hash(args[0]))
-                        if c and c['active'] and c['expires_t'] > time.time():
-                            ok, cid = True, c['id']
-                    if not ok:
-                        await notifier.telegram(chat, 'This bot is private. Send /start &lt;access key&gt; (a valid, not expired key).'); continue
-                    db.add_chat(chat, cfg.alert_min_tier, cid)
-                    await notifier.telegram(chat, f"✅ Alerts on. Minimum tier: <b>{INFO[cfg.alert_min_tier]['label']}</b>.\n\n" + HELP)
-                elif not subscribed:
-                    await notifier.telegram(chat, 'Send /start first.')
-                elif cmd == '/min' and args and args[0].lower() in ORDER:
-                    db.add_chat(chat, args[0].lower()); await notifier.telegram(chat, f"Minimum tier: <b>{INFO[args[0].lower()]['label']}</b>")
-                elif cmd == '/stop':
-                    db.del_chat(chat); await notifier.telegram(chat, 'Alerts off. /start to turn them back on.')
-                elif cmd == '/status':
-                    mt = dict(db.chats()).get(chat); await notifier.telegram(chat, f"Alerts on · minimum tier <b>{INFO[mt]['label']}</b>")
-                elif cmd == '/last':
-                    rows = feed_fn(5)
-                    txt = '\n'.join(f"{INFO[r['tier']]['emoji']} ${html.escape(r['symbol'] or '')} {r['score']:.0f} — "
-                                    f"{html.escape((r['data'].get('narrative') or {}).get('summary', '')[:90])}" for r in rows) or 'Nothing rated yet.'
-                    await notifier.telegram(chat, txt)
-                else:
-                    await notifier.telegram(chat, HELP)
+                had_key = await handle_command(cfg, db, notifier, prefix + chat, text, feed_fn, client_bot)
+                if had_key:          # the access key should not stay in the chat history
+                    try:
+                        await client.post(f'{base}/deleteMessage', json={'chat_id': chat, 'message_id': msg.get('message_id')}, timeout=8.0)
+                    except httpx.HTTPError:
+                        pass
         except asyncio.CancelledError:
             raise
         except Exception as e:   # network hiccups must not stop the bot
             log.warning('telegram polling: %s', type(e).__name__); await asyncio.sleep(5)
+
+
+async def telegram_commands(cfg, db, notifier: Notifier, client: httpx.AsyncClient, feed_fn):
+    """The clients' bot (TELEGRAM_CLIENT_BOT_TOKEN), always polled when set, and the main bot only with TELEGRAM_COMMANDS=true
+    (keep it false while another program, like an older bot, polls the same token)."""
+    jobs = []
+    if cfg.telegram_client_bot_token:
+        jobs.append(_poll(cfg, db, notifier, client, feed_fn, cfg.telegram_client_bot_token, 'tg_client_offset', CLIENT, True))
+    if cfg.telegram_bot_token and cfg.telegram_commands:
+        jobs.append(_poll(cfg, db, notifier, client, feed_fn, cfg.telegram_bot_token, 'tg_offset', '', False))
+    if jobs:
+        await asyncio.gather(*jobs)

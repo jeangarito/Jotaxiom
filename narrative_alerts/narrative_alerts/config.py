@@ -103,6 +103,9 @@ class Config:
     # alerts
     alert_min_tier: str = field(default_factory=lambda: _s('ALERT_MIN_TIER', 'high'))
     telegram_bot_token: str = field(default_factory=lambda: _s('TELEGRAM_BOT_TOKEN'))
+    # the clients' bot: a second bot from @BotFather, polled by this app (clients send /start YOUR_KEY to it)
+    telegram_client_bot_token: str = field(default_factory=lambda: _s('TELEGRAM_CLIENT_BOT_TOKEN'))
+    telegram_client_bot_username: str = field(default_factory=lambda: _s('TELEGRAM_CLIENT_BOT_USERNAME'))   # without @, for the app's link
     telegram_chat_id: str = field(default_factory=lambda: _s('TELEGRAM_CHAT_ID'))      # optional: /start in the bot also subscribes a chat
     # Discord: a channel webhook (Server settings > Integrations > Webhooks). Each call is posted, and its 1-hour result added
     discord_webhook_url: str = field(default_factory=lambda: _s('DISCORD_WEBHOOK_URL'))

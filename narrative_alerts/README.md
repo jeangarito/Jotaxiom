@@ -215,6 +215,13 @@ a key is shown once. The same from the server: `python -m narrative_alerts.clien
 `extend ID --days N`, `disable ID`, `enable ID`, `newkey ID`). Last seen and how many IPs used a key in 7 days help spot shared keys.
 
 ### Telegram
+
+**Clients' bot.** With `TELEGRAM_CLIENT_BOT_TOKEN` (a second bot made with @BotFather) and its username in
+`TELEGRAM_CLIENT_BOT_USERNAME`, clients send `/start THEIR_KEY` to that bot. The app polls it (it is not shared with any other
+program), deletes the message with the key, and sends that chat the same alerts as the main bot (`/min`, `/status` with the
+access end date, `/last`, `/stop`). When the key expires or is disabled the chat gets nothing and is told so if it writes;
+adding days brings the alerts back without a new `/start`. Three days before the end the client gets one reminder. The main
+bot keeps working as before for the owner (`TELEGRAM_COMMANDS=false` while another program polls its token).
 Put the bot token from @BotFather in `TELEGRAM_BOT_TOKEN`, start the service, then in Telegram send the bot `/start <ADMIN_TOKEN>`.
 Commands: `/min high` (or `very_high`, `regular`, `low`, `very_bad`), `/last`, `/status`, `/stop`.
 Only one program can read a bot's commands: if the old bot still runs somewhere with the same token, the log says

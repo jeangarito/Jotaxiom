@@ -448,7 +448,9 @@ function renderSettings() {
         <p class="note" id="pushState"></p>`
       : `<p class="note">${S.cfg.vapid_public_key ? 'This browser does not support push notifications.' : 'Push is not configured on the server (VAPID keys missing).'}</p>`}
     </div>
-    <div class="panel"><h3>Telegram</h3><p class="note" style="margin:0">${S.cfg.telegram ? 'Open your bot in Telegram and send <b>/start</b>' + (S.cfg.needs_key ? ' followed by your access key' : '') + '. Then <b>/min high</b> (or very_high, regular…) to choose the tier, <b>/last</b> for the latest, <b>/stop</b> to pause.' : 'Telegram is not configured on the server (TELEGRAM_BOT_TOKEN).'}</p></div>
+    <div class="panel"><h3>Telegram</h3><p class="note" style="margin:0">${S.cfg.telegram_client_bot
+        ? `Open <a href="https://t.me/${esc(S.cfg.telegram_client_bot)}" target="_blank" rel="noopener"><b>@${esc(S.cfg.telegram_client_bot)}</b></a> in Telegram and send <b>/start</b> followed by your access key (the bot deletes that message right away). Then <b>/min high</b> (or very_high, regular…) to choose the tier, <b>/status</b> to see until when your access runs, <b>/last</b> for the latest, <b>/stop</b> to pause.`
+        : S.cfg.telegram ? 'Open your bot in Telegram and send <b>/start</b>' + (S.cfg.needs_key ? ' followed by your access key' : '') + '. Then <b>/min high</b> (or very_high, regular…) to choose the tier, <b>/last</b> for the latest, <b>/stop</b> to pause.' : 'Telegram is not configured on the server (TELEGRAM_BOT_TOKEN).'}</p></div>
     ${S.key && !S.lockWhy ? keyPanel : ''}
 `;
   if ($('#saveKey')) $('#saveKey').onclick = async () => { S.key = $('#key').value.trim(); localStorage.accessKey = S.key; S.lockWhy = null;
