@@ -99,7 +99,7 @@ class Recheck(unittest.TestCase):
         c = cfg(runners_hours=24, runners_enter_x=2, runners_stay_x=1.5, runners_max_drawdown=0.4, runners_max=20)
         rate(self.db, 'M', 'GCAT', now - 3000, 100)
         b = RunnerBoard(c, self.db, mk, n, recheck=recheck); asyncio.run(b.update(now))
-        mk.mk = {'M': {'mc_usd': 38_000, 'change_pct': {'h1': 300}, 'liquidity_usd': 20_000, 'dex': 'pumpswap'}}
+        mk.mk = {'M': {'mc_usd': 38_000, 'change_pct': {'h1': 300}, 'liquidity_usd': 20_000, 'dex': 'pumpswap', 'txns_h1': 200, 'pair_created_t': now - 7200}}
         asyncio.run(b.update(now + 60))
         return b, n, now
 

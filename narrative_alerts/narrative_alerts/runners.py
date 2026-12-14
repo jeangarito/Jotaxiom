@@ -45,6 +45,8 @@ class RunnerBoard:
             else:
                 peak = x
                 keep = x >= cfg.runners_enter_x and (ch.get('h1') or 0) > 0
+            if keep and x > 1000 and (mk.get('txns_h1') or 0) < 10:
+                keep = False        # broken market data (a pool with almost no trades and an absurd price)
             if keep:
                 members[m] = {'joined': mem['joined'] if mem else now, 'peak_x': peak}
                 cands.append((x, m, mk, mc0))
@@ -59,7 +61,7 @@ class RunnerBoard:
                           'mc_at_rating_usd': round(mc0), 'mc_usd': mk['mc_usd'],
                           'x': round(x, 2), 'peak_x': round(members[m]['peak_x'], 2), 'change_pct': mk.get('change_pct') or {},
                           'on_curve': mk.get('on_curve'), 'dex': mk.get('dex'), 'volume_h24_usd': mk.get('volume_h24_usd'),
-                          'liquidity_usd': mk.get('liquidity_usd'), 'txns_h1': mk.get('txns_h1'), 'on_board_s': round(now - members[m]['joined'])})
+                          'liquidity_usd': mk.get('liquidity_usd'), 'txns_h1': mk.get('txns_h1'), 'pair_created_t': mk.get('pair_created_t'), 'on_board_s': round(now - members[m]['joined'])})
         new = items      # every member without an alert row yet is checked each minute (see _alerts)
         self.members, self.items, self.updated_t = members, items, now
         await self._alerts(new, now)
@@ -77,8 +79,11 @@ class RunnerBoard:
             if not self.started:
                 self.db.add_runner_alert(i, now, False); continue
             h1 = (i.get('change_pct') or {}).get('h1')
+            since_mig = None if i.get('on_curve') or not i.get('pair_created_t') else now - i['pair_created_t']
             ok = (cfg.runners_alerts and self.notifier is not None and i['safe'] and (i.get('liquidity_usd') or 0) >= cfg.runners_alert_min_liq_usd
-                  and h1 is not None and h1 >= cfg.runners_alert_min_h1_pct)
+                  and h1 is not None and h1 >= cfg.runners_alert_min_h1_pct
+                  and (i.get('txns_h1') or 0) >= cfg.runners_alert_min_txns_h1
+                  and (i.get('on_curve') or (since_mig is not None and since_mig >= cfg.runners_alert_min_since_migration_s)))
             if not ok:
                 continue
             i = self._checked(i, now)

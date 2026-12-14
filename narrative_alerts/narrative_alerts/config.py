@@ -68,6 +68,10 @@ class Config:
     runners_alert_min_h1_pct: float = field(default_factory=lambda: _f('RUNNERS_ALERT_MIN_H1_PCT', 10))   # really still rising
     runners_alert_min_liq_usd: float = field(default_factory=lambda: _f('RUNNERS_ALERT_MIN_LIQUIDITY_USD', 5000))
     # a 'Still climbing' alert says "safety re-checked" only when the checks ran on trades from the last N minutes
+    # ...and only once the coin has traded on its DEX for this long: right after migration most of them dump
+    runners_alert_min_since_migration_s: float = field(default_factory=lambda: _f('RUNNERS_ALERT_MIN_MINUTES_AFTER_MIGRATION', 60) * 60)
+    # ...and only with real trading: at least this many trades over the last hour (broken market data shows 1 trade/h)
+    runners_alert_min_txns_h1: int = field(default_factory=lambda: _i('RUNNERS_ALERT_MIN_TXNS_H1', 30))
     runners_safety_fresh_s: float = field(default_factory=lambda: _f('RUNNERS_SAFETY_FRESH_MIN', 10) * 60)
     skip_copies: bool = field(default_factory=lambda: _s('SKIP_COPIES', 'true').lower() in ('1', 'true', 'yes'))
     scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
