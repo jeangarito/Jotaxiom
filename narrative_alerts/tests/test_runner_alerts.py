@@ -33,14 +33,25 @@ class RunnerAlertTest(unittest.TestCase):
         self.assertEqual(n.sent, ['NEW'])                                     # rejoining does not alert again
         b2 = RunnerBoard(c, db, mk, n); b2.started = True; asyncio.run(b2.update(now + 300))
         self.assertEqual(n.sent, ['NEW'])                                     # nor after a restart
-        self.assertEqual({r['mint']: r['sent'] for r in db.runner_alerts(0)}, {'OLD': False, 'NEW': True, 'THIN': False, 'BAD': False})
+        self.assertEqual({r['mint']: r['sent'] for r in db.runner_alerts(0)}, {'OLD': False, 'NEW': True})   # THIN, BAD not alerted
+
+    def test_flat_hour_waits(self):
+        """On the board at 4x but flat over the last hour: no alert yet; alerted once it really rises."""
+        now = time.time(); db = DB(os.path.join(tempfile.mkdtemp(), 'r.sqlite')); mk = FakeMarket(); n = FakeNotifier()
+        c = cfg(runners_hours=24, runners_enter_x=2, runners_stay_x=1.5, runners_max_drawdown=0.4, runners_max=20)
+        rate(db, 'SOL', 'SOLAMAI', now - 3000, 100)
+        b = RunnerBoard(c, db, mk, n); asyncio.run(b.update(now))
+        mk.mk = {'SOL': {'mc_usd': 20_000, 'change_pct': {'h1': 1}, 'liquidity_usd': 9_500}}
+        asyncio.run(b.update(now + 60)); self.assertIn('SOL', b.members); self.assertEqual(n.sent, [])
+        mk.mk['SOL'] = {'mc_usd': 26_000, 'change_pct': {'h1': 25}, 'liquidity_usd': 9_500}
+        asyncio.run(b.update(now + 120)); asyncio.run(b.update(now + 180)); self.assertEqual(n.sent, ['SOL'])
 
     def test_text(self):
         i = {'mint': 'M1', 'symbol': 'WEIGHTS', 'name': 'weights.sol', 'x': 2.4, 'mc_at_rating_usd': 2800, 'mc_usd': 6720, 'tier': 'very_bad',
              'change_pct': {'h1': 117, 'm5': 2}, 'dex': 'pumpswap', 'liquidity_usd': 38800, 'rated_t': 1000, 'alert_t': 1000 + 5 * 3600, 'safe': True}
         t = runner_text(i, 'https://pump.fun/coin/M1', 'jotax5')
         for s in ('STILL CLIMBING', '$WEIGHTS', '<b>2.4x</b> since the bot rated it 5.0 h ago', '$2.8k → $6.7k MC', '+117% 1h',
-                  'Very bad narrative', 'See on pump', 'jotax5'):
+                  'Rated: Very bad narrative ·', 'See on pump', 'jotax5'):
             self.assertIn(s, t)
         self.assertNotIn('jotax5', runner_text({**i, 'launchpad': 'stonk'}, 'u', 'jotax5'))
 

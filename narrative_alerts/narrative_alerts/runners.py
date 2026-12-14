@@ -55,19 +55,26 @@ class RunnerBoard:
                           'x': round(x, 2), 'peak_x': round(members[m]['peak_x'], 2), 'change_pct': mk.get('change_pct') or {},
                           'on_curve': mk.get('on_curve'), 'dex': mk.get('dex'), 'volume_h24_usd': mk.get('volume_h24_usd'),
                           'liquidity_usd': mk.get('liquidity_usd'), 'txns_h1': mk.get('txns_h1'), 'on_board_s': round(now - members[m]['joined'])})
-        new = [i for i in items if i['mint'] not in self.members]
+        new = items      # every member without an alert row yet is checked each minute (see _alerts)
         self.members, self.items, self.updated_t = members, items, now
         await self._alerts(new, now)
         self.started = True
         return items
 
     async def _alerts(self, new, now):
-        """One alert per token, ever: when it first joins the board, if it passed safety and has enough liquidity to exit."""
+        """One alert per token, ever, while it is on the board: once it passed safety, has enough liquidity to exit and is really
+        still rising (RUNNERS_ALERT_MIN_H1_PCT over the last hour). A member that does not qualify yet is checked again next minute.
+        Members already on the board when the app starts are recorded without an alert."""
         cfg = self.cfg
         for i in new:
-            ok = (cfg.runners_alerts and self.started and self.notifier is not None and i['safe']
-                  and (i.get('liquidity_usd') or 0) >= cfg.runners_alert_min_liq_usd)
-            if not self.db.add_runner_alert(i, now, ok) or not ok:
+            if self.db.runner_alert_exists(i['mint']):
+                continue
+            if not self.started:
+                self.db.add_runner_alert(i, now, False); continue
+            h1 = (i.get('change_pct') or {}).get('h1')
+            ok = (cfg.runners_alerts and self.notifier is not None and i['safe'] and (i.get('liquidity_usd') or 0) >= cfg.runners_alert_min_liq_usd
+                  and h1 is not None and h1 >= cfg.runners_alert_min_h1_pct)
+            if not ok or not self.db.add_runner_alert(i, now, True):
                 continue
             try:
                 await self.notifier.runner_alert(i)

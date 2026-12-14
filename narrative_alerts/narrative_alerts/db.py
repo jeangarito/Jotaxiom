@@ -75,6 +75,9 @@ class DB:
                                   (item['mint'], t, item.get('x'), item.get('mc_usd'), int(sent), json.dumps(item, ensure_ascii=False)))
             return cur.rowcount > 0
 
+    def runner_alert_exists(self, mint):
+        return bool(self._q('SELECT 1 FROM runner_alerts WHERE mint = ?', (mint,)))
+
     def runner_alerts(self, since):
         return [{'mint': r[0], 't': r[1], 'x': r[2], 'mc_usd': r[3], 'sent': bool(r[4])}
                 for r in self._q('SELECT mint, t, x, mc_usd, sent FROM runner_alerts WHERE t > ? ORDER BY t', (since,))]

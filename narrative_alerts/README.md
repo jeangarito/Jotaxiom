@@ -98,7 +98,8 @@ market cap at the rating while still up over the last hour, and leaves under `RU
 
 **Alerts.** When a token joins Still climbing, the bot sends one alert (Web Push and Telegram, to every subscriber whatever
 their tier setting) if it passed the safety checks when rated and has at least `RUNNERS_ALERT_MIN_LIQUIDITY_USD` of liquidity
-(default $5,000). Each token alerts once, ever: leaving and rejoining, or a restart, does not repeat it, and tokens already on the
+(default $5,000), and only while it is really rising: at least `RUNNERS_ALERT_MIN_H1_PCT` (default 10%) up over the last hour,
+checked every minute while it is on the board. Each token alerts once, ever: leaving and rejoining, or a restart, does not repeat it, and tokens already on the
 board when the app starts are recorded without an alert. The alert says how far it is already up: by then it is at least
 `RUNNERS_ENTER_X` times its rated market cap, so it comes late by design. `RUNNERS_ALERTS=false` turns it off.
 

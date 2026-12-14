@@ -77,7 +77,7 @@ class Discord:
             + ('\n🏛 Launched on Stonk.fun' if lp == 'stonk' else '')
         fields.append({'name': 'Links', 'value': self._links(ev['mint'], lp), 'inline': False})
         fields.append({'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False})
-        return {'title': f"{t['emoji']} {t['label']} narrative · ${ev.get('symbol') or ''} ({ev['score']:.0f}/100)",
+        return {'title': f"{t['emoji']} {t['label']} · ${ev.get('symbol') or ''} ({ev['score']:.0f}/100)",
                 'description': desc[:1500], 'color': _hex(t['color']), 'fields': fields,
                 'footer': {'text': f"{ev['mint']} · ✅ safety checks passed · facts, not advice"}, 'timestamp': _iso(ev['evaluated_t'])}
 
@@ -90,7 +90,7 @@ class Discord:
                   {'name': 'Links', 'value': self._links(i['mint'], lp), 'inline': False},
                   {'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False}]
         return {'title': f"📈 Still climbing · ${i.get('symbol') or ''} — {i.get('name') or ''}"[:250],
-                'description': (f'Rated {tier} narrative, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast.",
+                'description': (f'Rated {tier.lower()}, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast.",
                 'color': GREEN, 'fields': fields, 'footer': {'text': f"{i['mint']} · ✅ safety checks passed when rated · facts, not advice"},
                 'timestamp': _iso(time.time())}
 
