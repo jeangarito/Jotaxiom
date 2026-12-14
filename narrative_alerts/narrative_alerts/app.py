@@ -5,6 +5,7 @@ import argparse, asyncio, hmac, json, logging, os, re, statistics, time
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from .clients import key_hash, new_key, view as client_view
 from .config import Config
 from .db import DB
 from .tiers import INFO, ORDER, TIERS
@@ -92,12 +93,34 @@ def tier_stats(db, hours=24):
 def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=None, runners=None) -> FastAPI:
     app = FastAPI(title='Narrative Alerts', docs_url=None, redoc_url=None)
 
-    def auth(req: Request):
+    seen_write: dict[int, tuple[float, str]] = {}     # client id -> (last time written, ip): at most one write a minute
+
+    def auth(req: Request) -> dict:
+        """The admin key (ADMIN_TOKEN) or a client key that is active and not expired. Returns who it is."""
         if not cfg.admin_token:
-            return
+            return {'role': 'admin'}
         got = req.headers.get('x-access-key') or req.query_params.get('key') or ''
-        if not hmac.compare_digest(got, cfg.admin_token):
+        if got and hmac.compare_digest(got, cfg.admin_token):
+            return {'role': 'admin'}
+        c = db.client_by_hash(key_hash(got)) if got else None
+        if not c:
             raise HTTPException(401, 'access key required')
+        now = time.time()
+        if not c['active']:
+            raise HTTPException(401, 'access disabled')
+        if c['expires_t'] <= now:
+            raise HTTPException(401, 'access expired')
+        ip = (req.headers.get('x-forwarded-for') or '').split(',')[0].strip() or (req.client.host if req.client else '')
+        last = seen_write.get(c['id'])
+        if not last or now - last[0] > 60 or last[1] != ip:
+            seen_write[c['id']] = (now, ip); db.client_seen(c['id'], now, ip)
+        return {'role': 'client', 'id': c['id'], 'name': c['name'], 'expires_t': c['expires_t']}
+
+    def admin(req: Request) -> dict:
+        who = auth(req)
+        if who['role'] != 'admin':
+            raise HTTPException(403, 'admin only')
+        return who
 
     for name, media in (('index.html', 'text/html'), ('sw.js', 'text/javascript'), ('manifest.webmanifest', 'application/manifest+json'),
                         ('icon.svg', 'image/svg+xml'), ('icon-192.png', 'image/png'), ('icon-512.png', 'image/png')):
@@ -172,13 +195,49 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
         auth(req)
         return tier_stats(db, max(1, min(hours, 24 * 30)))
 
+    @app.get('/api/me')
+    async def me(req: Request):
+        return auth(req)
+
+    @app.get('/api/admin/clients')
+    async def clients_list(req: Request):
+        admin(req); now = time.time()
+        return {'items': [client_view(c, now) for c in db.clients()], 'now': now}
+
+    @app.post('/api/admin/clients')
+    async def clients_add(req: Request):
+        admin(req); body = await req.json(); name = str(body.get('name') or '').strip(); days = float(body.get('days') or 30)
+        if not name or not 0 < days <= 3660:
+            raise HTTPException(400, 'name and days (1-3660) needed')
+        key = new_key(); cid = db.add_client(name, key_hash(key), time.time() + days * 86400)
+        return {'client': client_view(db.client(cid)), 'key': key}
+
+    @app.post('/api/admin/clients/{cid}/{action}')
+    async def clients_change(cid: int, action: str, req: Request):
+        admin(req)
+        if not db.client(cid):
+            raise HTTPException(404, 'no such client')
+        out = {}
+        if action == 'extend':
+            days = float((await req.json()).get('days') or 30)
+            if not 0 < days <= 3660:
+                raise HTTPException(400, 'days 1-3660')
+            db.extend_client(cid, days * 86400, time.time())
+        elif action in ('disable', 'enable'):
+            db.set_client_active(cid, action == 'enable')
+        elif action == 'newkey':
+            out['key'] = new_key(); db.set_client_key(cid, key_hash(out['key']))
+        else:
+            raise HTTPException(404, 'unknown action')
+        return {'client': client_view(db.client(cid)), **out}
+
     @app.post('/api/push/subscribe')
     async def subscribe(req: Request):
-        auth(req)
+        who = auth(req)
         body = await req.json(); sub = body.get('subscription') or {}; mt = body.get('min_tier') or cfg.alert_min_tier
         if not sub.get('endpoint', '').startswith('https://') or mt not in INFO:
             raise HTTPException(400, 'bad subscription')
-        db.add_push(sub['endpoint'], sub, mt)
+        db.add_push(sub['endpoint'], sub, mt, who.get('id'))
         return {'ok': True, 'min_tier': mt}
 
     @app.post('/api/push/unsubscribe')

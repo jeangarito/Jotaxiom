@@ -21,8 +21,16 @@ class DB:
         CREATE INDEX IF NOT EXISTS hot_calls_t ON hot_calls(entered_t);
         CREATE TABLE IF NOT EXISTS discord_posts (key TEXT PRIMARY KEY, kind TEXT, msg_id TEXT, t REAL, mint TEXT, mc_usd REAL,
             peak_usd REAL, last_usd REAL, done INTEGER DEFAULT 0, label TEXT, embed TEXT, result TEXT);
+        CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, key_hash TEXT UNIQUE, created_t REAL,
+            expires_t REAL, active INTEGER DEFAULT 1, last_seen_t REAL, ips TEXT);
         CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
         ''')
+
+        for table in ('push_subs', 'tg_chats'):        # which client subscribed (NULL = the admin, or from before client keys)
+            try:
+                self.db.execute(f'ALTER TABLE {table} ADD COLUMN client_id INTEGER')
+            except sqlite3.OperationalError:
+                pass
 
     def _q(self, sql, args=()):
         with self.lock:
@@ -177,23 +185,81 @@ class DB:
         return rows, dict(counts)
 
     # subscriptions
-    def add_push(self, endpoint, sub, min_tier):
-        self._q('INSERT OR REPLACE INTO push_subs VALUES (?,?,?,?)', (endpoint, json.dumps(sub), min_tier, time.time()))
+    # an expired or disabled client's subscriptions are kept (renewing turns them back on) but get nothing meanwhile
+    _LIVE = '(client_id IS NULL OR client_id IN (SELECT id FROM clients WHERE active = 1 AND expires_t > ?))'
+
+    def add_push(self, endpoint, sub, min_tier, client_id=None):
+        self._q('INSERT OR REPLACE INTO push_subs (endpoint, sub, min_tier, created_t, client_id) VALUES (?,?,?,?,?)',
+                (endpoint, json.dumps(sub), min_tier, time.time(), client_id))
 
     def del_push(self, endpoint):
         self._q('DELETE FROM push_subs WHERE endpoint = ?', (endpoint,))
 
     def pushes(self):
-        return [(e, json.loads(s), t) for e, s, t in self._q('SELECT endpoint, sub, min_tier FROM push_subs')]
+        return [(e, json.loads(s), t) for e, s, t in self._q(f'SELECT endpoint, sub, min_tier FROM push_subs WHERE {self._LIVE}', (time.time(),))]
 
-    def add_chat(self, chat_id, min_tier):
-        self._q('INSERT OR REPLACE INTO tg_chats VALUES (?,?,?)', (str(chat_id), min_tier, time.time()))
+    def add_chat(self, chat_id, min_tier, client_id=None):
+        old = self._q('SELECT client_id FROM tg_chats WHERE chat_id = ?', (str(chat_id),))
+        if client_id is None and old:
+            client_id = old[0][0]      # changing the tier keeps the chat's client
+        self._q('INSERT OR REPLACE INTO tg_chats (chat_id, min_tier, created_t, client_id) VALUES (?,?,?,?)',
+                (str(chat_id), min_tier, time.time(), client_id))
 
     def del_chat(self, chat_id):
         self._q('DELETE FROM tg_chats WHERE chat_id = ?', (str(chat_id),))
 
     def chats(self):
-        return self._q('SELECT chat_id, min_tier FROM tg_chats')
+        return self._q(f'SELECT chat_id, min_tier FROM tg_chats WHERE {self._LIVE}', (time.time(),))
+
+    # client access keys (see clients.py)
+    _CL = 'id, name, key_hash, created_t, expires_t, active, last_seen_t, ips'
+
+    def _client(self, r):
+        d = dict(zip(('id', 'name', 'key_hash', 'created_t', 'expires_t', 'active', 'last_seen_t', 'ips'), r))
+        d['active'] = bool(d['active']); d['ips'] = json.loads(d['ips'] or '{}')
+        return d
+
+    def add_client(self, name, key_hash, expires_t):
+        with self.lock:
+            return self.db.execute('INSERT INTO clients (name, key_hash, created_t, expires_t, active) VALUES (?,?,?,?,1)',
+                                   (name.strip()[:60], key_hash, time.time(), expires_t)).lastrowid
+
+    def client(self, cid):
+        r = self._q(f'SELECT {self._CL} FROM clients WHERE id = ?', (cid,))
+        return self._client(r[0]) if r else None
+
+    def client_by_hash(self, key_hash):
+        r = self._q(f'SELECT {self._CL} FROM clients WHERE key_hash = ?', (key_hash,))
+        return self._client(r[0]) if r else None
+
+    def clients(self):
+        out = [self._client(r) for r in self._q(f'SELECT {self._CL} FROM clients ORDER BY id')]
+        dev = dict(self._q('SELECT client_id, COUNT(*) FROM push_subs WHERE client_id IS NOT NULL GROUP BY client_id'))
+        tg = dict(self._q('SELECT client_id, COUNT(*) FROM tg_chats WHERE client_id IS NOT NULL GROUP BY client_id'))
+        for c in out:
+            c['devices'] = dev.get(c['id'], 0); c['telegram_chats'] = tg.get(c['id'], 0)
+        return out
+
+    def extend_client(self, cid, seconds, now):
+        c = self.client(cid); exp = max(c['expires_t'], now) + seconds
+        self._q('UPDATE clients SET expires_t = ?, active = 1 WHERE id = ?', (exp, cid)); return exp
+
+    def set_client_active(self, cid, active):
+        self._q('UPDATE clients SET active = ? WHERE id = ?', (int(bool(active)), cid))
+
+    def set_client_key(self, cid, key_hash):
+        self._q('UPDATE clients SET key_hash = ? WHERE id = ?', (key_hash, cid))
+
+    def client_seen(self, cid, now, ip):
+        c = self.client(cid)
+        if not c:
+            return
+        ips = c['ips']
+        if ip:
+            ips[ip] = now
+            if len(ips) > 20:
+                ips = dict(sorted(ips.items(), key=lambda kv: kv[1])[-20:])
+        self._q('UPDATE clients SET last_seen_t = ?, ips = ? WHERE id = ?', (now, json.dumps(ips), cid))
 
     def get(self, k, default=None):
         r = self._q('SELECT v FROM kv WHERE k = ?', (k,))

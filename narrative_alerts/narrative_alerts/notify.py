@@ -1,5 +1,6 @@
 """Alerts: Web Push to the installed web app (no Firebase, VAPID keys only) and Telegram."""
-import asyncio, html, json, logging
+import asyncio, hmac, html, json, logging, time
+from .clients import key_hash
 import httpx
 from .tiers import INFO, ORDER, at_least
 
@@ -185,9 +186,16 @@ async def telegram_commands(cfg, db, notifier: Notifier, client: httpx.AsyncClie
                 cmd = cmd.split('@')[0].lower()
                 subscribed = any(c == chat for c, _ in db.chats())
                 if cmd == '/start':
-                    if cfg.admin_token and (not args or args[0] != cfg.admin_token):
-                        await notifier.telegram(chat, 'This bot is private. Send /start &lt;access code&gt;.'); continue
-                    db.add_chat(chat, cfg.alert_min_tier)
+                    cid, ok = None, not cfg.admin_token
+                    if args and cfg.admin_token and hmac.compare_digest(args[0], cfg.admin_token):
+                        ok = True
+                    elif args and cfg.admin_token:
+                        c = db.client_by_hash(key_hash(args[0]))
+                        if c and c['active'] and c['expires_t'] > time.time():
+                            ok, cid = True, c['id']
+                    if not ok:
+                        await notifier.telegram(chat, 'This bot is private. Send /start &lt;access key&gt; (a valid, not expired key).'); continue
+                    db.add_chat(chat, cfg.alert_min_tier, cid)
                     await notifier.telegram(chat, f"✅ Alerts on. Minimum tier: <b>{INFO[cfg.alert_min_tier]['label']}</b>.\n\n" + HELP)
                 elif not subscribed:
                     await notifier.telegram(chat, 'Send /start first.')

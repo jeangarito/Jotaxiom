@@ -105,6 +105,8 @@ class Config:
     telegram_chat_id: str = field(default_factory=lambda: _s('TELEGRAM_CHAT_ID'))      # optional: /start in the bot also subscribes a chat
     # Discord: a channel webhook (Server settings > Integrations > Webhooks). Each call is posted, and its 1-hour result added
     discord_webhook_url: str = field(default_factory=lambda: _s('DISCORD_WEBHOOK_URL'))
+    discord_free_webhook_url: str = field(default_factory=lambda: _s('DISCORD_FREE_WEBHOOK_URL'))     # free channel: 1-hour results only
+    discord_free_note: str = field(default_factory=lambda: _s('DISCORD_FREE_NOTE', 'Live calls are for subscribers. DM for access.'))
     discord_username: str = field(default_factory=lambda: _s('DISCORD_USERNAME', 'Narrative Alerts'))
     discord_calls_min_tier: str = field(default_factory=lambda: _s('DISCORD_CALLS_MIN_TIER', 'high'))
     discord_runners: bool = field(default_factory=lambda: _b('DISCORD_RUNNERS', True))

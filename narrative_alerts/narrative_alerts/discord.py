@@ -27,15 +27,17 @@ class Discord:
     def __init__(self, cfg, db, client: httpx.AsyncClient):
         self.cfg, self.db, self.c = cfg, db, client
         self.url = (cfg.discord_webhook_url or '').split('?')[0].rstrip('/')
+        # optional free channel: only the 1-hour results (winners and losers), never the live call
+        self.free_url = (cfg.discord_free_webhook_url or '').split('?')[0].rstrip('/')
 
     @property
     def enabled(self):
         return bool(self.url)
 
     # ---------- webhook calls ----------
-    async def _send(self, method, path, body):
+    async def _send(self, method, path, body, url=None):
         try:
-            r = await self.c.request(method, self.url + path, json={**body, 'allowed_mentions': {'parse': []}}, timeout=10.0)
+            r = await self.c.request(method, (url or self.url) + path, json={**body, 'allowed_mentions': {'parse': []}}, timeout=10.0)
             if r.status_code == 429:
                 log.warning('discord rate limited'); return None
             if r.status_code >= 300:
@@ -160,6 +162,12 @@ class Discord:
             await self.edit(p['msg_id'], embed)
         what = 'Still climbing call' if p['kind'] == 'runner' else 'Narrative call'
         await self._send('POST', '', {'username': self.cfg.discord_username, 'content': f"{emoji} 1h result · {what} {p['label']}: {line}"})
+        if self.free_url:
+            called = time.strftime('%H:%M UTC', time.gmtime(p['t']))
+            await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [{
+                'title': f"{emoji} {what} {p['label']}"[:250], 'color': color,
+                'description': f"{line}\nCalled live at {called} in the paid channel." + (f"\n{self.cfg.discord_free_note}" if self.cfg.discord_free_note else ''),
+                'footer': {'text': f"{p['mint']} · facts, not advice"}, 'timestamp': _iso(time.time())}]}, url=self.free_url)
         self.db.discord_done(p['key'], res)
 
 

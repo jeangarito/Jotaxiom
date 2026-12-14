@@ -66,7 +66,7 @@
   .btn.ghost { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
   .links { display: flex; gap: 8px; flex-wrap: wrap; }
   .links a { text-decoration: none; }
-  select, input[type=text], input[type=password] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 14px; }
+  select, input[type=text], input[type=password], input[type=number] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { padding: 8px 6px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
   th:first-child, td:first-child { text-align: left; }
@@ -125,6 +125,7 @@
     <a href="#/hot" data-r="hot">Hot 🔥</a>
     <a href="#/stats" data-r="stats">Results</a>
     <a href="#/settings" data-r="settings">Alerts</a>
+    <a href="#/clients" data-r="clients" id="clientsNav" style="display:none">Clients</a>
   </nav>
 </header>
 <main id="view"></main>
@@ -149,7 +150,8 @@ const pct = v => v == null ? '–' : `<span class="${v >= 0 ? 'good' : 'bad'}">$
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-access-key': S.key, ...(opts.headers || {}) } });
-  if (r.status === 401) { setLive('locked'); if (location.hash !== '#/settings') location.hash = '#/settings'; const e = new Error('access key required'); e.locked = true; throw e; }
+  if (r.status === 401) { const why = (await r.json().catch(() => ({}))).detail || 'access key required'; S.lockWhy = why; setLive('locked');
+    if (location.hash !== '#/settings') location.hash = '#/settings'; const e = new Error(why); e.locked = true; throw e; }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -428,10 +430,14 @@ function renderSettings() {
   const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && S.cfg.vapid_public_key;
   const cur = localStorage.minTier || S.cfg.alert_min_tier;
   const keyPanel = S.cfg.needs_key ? `<div class="panel"><h3>Access key</h3>
-      ${S.key ? '' : '<p class="note" style="margin-top:0">Paste the access key you were given to see the alerts.</p>'}
+      ${S.lockWhy === 'access expired' ? '<p class="bad" style="margin-top:0">Your access has expired. Contact the seller to renew it; your settings and notifications come back with the same key.</p>'
+        : S.lockWhy === 'access disabled' ? '<p class="bad" style="margin-top:0">This access key has been disabled. Contact the seller.</p>'
+        : S.key ? '' : '<p class="note" style="margin-top:0">Paste the access key you were given to see the alerts.</p>'}
+      ${S.me && S.me.role === 'client' ? `<p class="note" style="margin-top:0">Access for <b>${esc(S.me.name)}</b> until <b>${when(S.me.expires_t)}</b>
+        (${dur(S.me.expires_t - Date.now() / 1000)} left).</p>` : S.me && S.me.role === 'admin' && S.cfg.needs_key ? '<p class="note" style="margin-top:0">Admin key: you can manage client keys on the <a href="#/clients">Clients</a> page.</p>' : ''}
       <div class="row"><input type="password" id="key" value="${esc(S.key)}" placeholder="access key"><button class="btn" id="saveKey">Save</button></div></div>` : '';
   $('#view').innerHTML = `
-    ${S.key ? '' : keyPanel}
+    ${S.key && !S.lockWhy ? '' : keyPanel}
     <div class="panel"><h3>Color code</h3><div class="legend">
       ${S.order.map(k => { const t = S.tiers[k]; return `<div><span class="pill" style="--c:${t.color}">${esc(t.label)}</span><span class="note">score ${t.min_score}+</span></div>`; }).join('')}
     </div><p class="note">Score = Claude's read of the story (who is involved, originality, timing, clarity), moved up to 20% up or down by how the X post is doing (views, likes, reposts, replies, speed; the original viral post when the token links to one). Copycats are capped at Low. Tokens that fail the safety checks are never alerted.</p></div>
@@ -443,10 +449,11 @@ function renderSettings() {
       : `<p class="note">${S.cfg.vapid_public_key ? 'This browser does not support push notifications.' : 'Push is not configured on the server (VAPID keys missing).'}</p>`}
     </div>
     <div class="panel"><h3>Telegram</h3><p class="note" style="margin:0">${S.cfg.telegram ? 'Open your bot in Telegram and send <b>/start</b>' + (S.cfg.needs_key ? ' followed by your access key' : '') + '. Then <b>/min high</b> (or very_high, regular…) to choose the tier, <b>/last</b> for the latest, <b>/stop</b> to pause.' : 'Telegram is not configured on the server (TELEGRAM_BOT_TOKEN).'}</p></div>
-    ${S.key ? keyPanel : ''}
+    ${S.key && !S.lockWhy ? keyPanel : ''}
 `;
-  if ($('#saveKey')) $('#saveKey').onclick = async () => { S.key = $('#key').value.trim(); localStorage.accessKey = S.key;
-    try { await loadFeed(true); toast('Access key saved'); location.hash = '#/'; } catch (e) { toast(e.locked ? 'Wrong access key' : 'Saved, but the server did not answer', 'var(--very_bad)'); } };
+  if ($('#saveKey')) $('#saveKey').onclick = async () => { S.key = $('#key').value.trim(); localStorage.accessKey = S.key; S.lockWhy = null;
+    try { await loadFeed(true); await loadMe(); toast('Access key saved'); location.hash = '#/'; }
+    catch (e) { toast(!e.locked ? 'Saved, but the server did not answer' : e.message === 'access expired' ? 'This key has expired' : e.message === 'access disabled' ? 'This key is disabled' : 'Wrong access key', 'var(--very_bad)'); renderSettings(); } };
   if (!pushOk) return;
   const state = $('#pushState');
   navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => state.textContent = s ? 'Notifications are on for this device.' : 'Notifications are off on this device.');
@@ -458,6 +465,46 @@ function renderSettings() {
   $('#disable').onclick = async () => { const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (s) { await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: s.endpoint }) }); await s.unsubscribe(); }
     state.textContent = 'Notifications are off on this device.'; };
+}
+
+async function loadMe() {
+  try { S.me = await api('/api/me'); } catch (e) { S.me = null; }
+  $('#clientsNav').style.display = S.me && S.me.role === 'admin' && S.cfg.needs_key ? '' : 'none';
+}
+
+async function renderClients() {
+  const r = await api('/api/admin/clients'), now = r.now;
+  const st = { active: 'good', expired: 'bad', disabled: 'bad' };
+  const row = c => `<div class="kv" style="margin-bottom:10px;padding:12px">
+      <div class="row" style="justify-content:space-between;color:var(--text);font-size:15px"><b>${esc(c.name)}</b>
+        <span class="${st[c.status]}">${c.status}${c.status === 'active' ? ' · ' + dur(c.expires_t - now) + ' left' : ''}</span></div>
+      <div class="note" style="font-weight:400;margin:4px 0 10px">#${c.id} · until ${when(c.expires_t)} · last seen ${c.last_seen_t ? ago(c.last_seen_t) + ' ago' : 'never'}
+        · ${c.ips_7d} IP${c.ips_7d === 1 ? '' : 's'} in 7 days · ${c.devices} push · ${c.telegram_chats} Telegram</div>
+      <div class="row" style="gap:6px"><button class="btn ghost" data-a="extend" data-id="${c.id}">+30 days</button>
+        ${c.status === 'disabled' ? `<button class="btn ghost" data-a="enable" data-id="${c.id}">Enable</button>` : `<button class="btn ghost" data-a="disable" data-id="${c.id}">Disable</button>`}
+        <button class="btn ghost" data-a="newkey" data-id="${c.id}">New key</button></div></div>`;
+  $('#view').innerHTML = `
+    <div class="panel"><h3>New client</h3>
+      <div class="row" style="gap:8px"><input type="text" id="cName" placeholder="Name (e.g. Discord user)" style="flex:1;min-width:0">
+        <input type="number" id="cDays" value="30" min="1" style="width:70px"><span class="note">days</span></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="cAdd">Create key</button></div>
+      <div id="cKey"></div></div>
+    <div class="panel"><h3>Clients (${r.items.length})</h3>
+      ${r.items.length ? r.items.map(row).join('') : '<p class="note">No clients yet.</p>'}
+      <p class="note">Each client has their own key. Disabling or expiry cuts the web app, push and Telegram for that client only; extending brings everything back with the same key.
+      Many different IPs in a few days can mean a shared key (phones change IP often, so it is only a hint). "New key" replaces a leaked key: the old one stops working.</p></div>`;
+  const showKey = (name, key) => { $('#cKey').innerHTML = `<p class="note">Key for <b>${esc(name)}</b>, shown only now. Send it privately to this client:</p>
+      <div class="row"><input type="text" readonly value="${esc(key)}" id="cKeyVal" style="flex:1"><button class="btn ghost" id="cCopy">Copy</button></div>`;
+    $('#cCopy').onclick = () => { navigator.clipboard.writeText(key); toast('Key copied'); }; window.scrollTo(0, 0); };
+  $('#cAdd').onclick = async () => { const name = $('#cName').value.trim(), days = +$('#cDays').value;
+    if (!name) return toast('Write a name'); const res = await api('/api/admin/clients', { method: 'POST', body: JSON.stringify({ name, days }) });
+    await renderClients(); showKey(res.client.name, res.key); };
+  document.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+    const a = b.dataset.a, id = b.dataset.id;
+    if (a === 'newkey' && !confirm('Replace this client\'s key? The old key stops working.')) return;
+    if (a === 'disable' && !confirm('Disable this client now?')) return;
+    const res = await api(`/api/admin/clients/${id}/${a}`, { method: 'POST', body: JSON.stringify({ days: 30 }) });
+    await renderClients(); if (res.key) showKey(res.client.name, res.key); else toast(a === 'extend' ? '30 days added' : 'Done'); });
 }
 
 function b64ToBytes(b64) { const p = '='.repeat((4 - b64.length % 4) % 4); const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
@@ -473,7 +520,7 @@ async function subscribe(onlyIfOn) {
 }
 
 function setLive(ok) { $('#dot').classList.toggle('on', ok === true); $('#liveTxt').textContent = ok === true ? 'live' : ok === 'locked' ? 'locked · enter access key' : 'offline'; }
-function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h.startsWith('#/search/') ? 'search' : h === '#/hot' ? 'hot' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : 'feed'; }
+function route() { const h = location.hash || '#/'; return h.startsWith('#/token/') ? 'token' : h.startsWith('#/search/') ? 'search' : h === '#/hot' ? 'hot' : h === '#/stats' ? 'stats' : h === '#/settings' ? 'settings' : h === '#/clients' ? 'clients' : 'feed'; }
 async function render() {
   const r = route(); document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.r === r));
   try {
@@ -482,6 +529,7 @@ async function render() {
     else if (r === 'hot') await renderHot();
     else if (r === 'stats') await renderStats();
     else if (r === 'settings') renderSettings();
+    else if (r === 'clients') await renderClients();
     else { renderFeed(); await loadFeed(); }
   } catch (e) { if (r !== 'settings') $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
@@ -494,6 +542,7 @@ async function render() {
   $('#search').onsubmit = e => { e.preventDefault(); const v = $('#q').value.trim(); if (!v) return;
     const m = v.match(MINT); location.hash = m ? '#/token/' + m[0] : '#/search/' + encodeURIComponent(v.replace(/^\$/, ''));
     $('#q').value = ''; $('#search').classList.remove('open'); };
+  await loadMe();
   window.addEventListener('hashchange', render); await render();
   if (route() !== 'feed') loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false));
   setInterval(() => loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false)), 10000);

@@ -7,6 +7,7 @@ from narrative_alerts.db import DB
 from narrative_alerts.discord import Discord
 
 HOOK = 'https://discord.com/api/webhooks/123/abc'
+FREE = 'https://discord.com/api/webhooks/456/free'
 
 
 class FakeDiscord:
@@ -61,6 +62,18 @@ class DiscordTest(unittest.TestCase):
         mk.mk['R1'] = {'mc_usd': 18000}; asyncio.run(self.d.results(t0 + 3700, mk))
         self.assertIn('🟢 Peak **5.0x** · after 1 hour **3.0x** ($6.0k → $18.0k)', json.dumps(self.fake.reqs[1][2], ensure_ascii=False))
         self.assertIn('Still climbing call $WEIGHTS', self.fake.reqs[2][2]['content'])
+
+    def test_free_channel_gets_results_only(self):
+        d = Discord(cfg(discord_webhook_url=HOOK, discord_free_webhook_url=FREE), self.db, self.client)
+        now = time.time(); row = rated(self.db, now - 4000)
+        asyncio.run(d.call(row)); self.assertEqual([u for _, u, _ in self.fake.reqs], [HOOK + '?wait=true'])   # live call: paid only
+        self.db.set_outcome(row['id'], {'mc_at_rating_sol': 100, 'peak_mc_1h_sol': 300, 'mc_now_sol': 150, 'peak_x': 3.0, 'now_x': 1.5,
+                                        'trough_x': 0.9, 'minutes': 60, 'final': True})
+        asyncio.run(d.results(now))
+        free = [(m, b) for m, u, b in self.fake.reqs if u == FREE]
+        self.assertEqual(len(free), 1); e = free[0][1]['embeds'][0]
+        self.assertIn('🟢 Narrative call $CLOWN', e['title']); self.assertIn('Peak **3.0x**', e['description'])
+        self.assertIn('DM for access', e['description']); self.assertNotIn('pump.fun/coin', json.dumps(free))
 
     def test_off_without_webhook(self):
         d = Discord(cfg(), self.db, self.client); self.assertFalse(d.enabled)

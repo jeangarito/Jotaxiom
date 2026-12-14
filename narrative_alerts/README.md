@@ -194,6 +194,17 @@ line ("🟢 1h result · ... Peak 2.5x · after 1 hour 1.4x" or 🔴), losers in
 Narrative calls are measured from the bot's own feed (market cap at the rating, peak and last value in the next hour);
 'Still climbing' calls from DexScreener, checked every minute from the alert. Posts never ping anyone (no @everyone).
 
+With `DISCORD_FREE_WEBHOOK_URL` (a second webhook, e.g. a free channel) the free channel gets only the 1-hour results, winners
+and losers, with the time the call was made in the paid channel and `DISCORD_FREE_NOTE`; never the live call or its links.
+
+### Client access keys
+
+With `ADMIN_TOKEN` set, the admin key opens a **Clients** page in the web app: create a key per client with a number of days,
+add days, disable, or replace a leaked key. Clients enter their own key; when it expires or is disabled the web app, push and
+Telegram stop for that client only, and adding days brings them back with the same key. Only a hash of each key is stored, so
+a key is shown once. The same from the server: `python -m narrative_alerts.clients add "Name" --days 30` (also `list`,
+`extend ID --days N`, `disable ID`, `enable ID`, `newkey ID`). Last seen and how many IPs used a key in 7 days help spot shared keys.
+
 ### Telegram
 Put the bot token from @BotFather in `TELEGRAM_BOT_TOKEN`, start the service, then in Telegram send the bot `/start <ADMIN_TOKEN>`.
 Commands: `/min high` (or `very_high`, `regular`, `low`, `very_bad`), `/last`, `/status`, `/stop`.
