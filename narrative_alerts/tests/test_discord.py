@@ -34,7 +34,7 @@ class DiscordTest(unittest.TestCase):
     def setUp(self):
         self.db = DB(os.path.join(tempfile.mkdtemp(), 'd.sqlite')); self.fake = FakeDiscord()
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(self.fake))
-        self.d = Discord(cfg(discord_webhook_url=HOOK), self.db, self.client)
+        self.d = Discord(cfg(discord_webhook_url=HOOK, discord_recap_hour_utc=24), self.db, self.client)   # 24 = no recap during these tests
 
     def test_call_then_result(self):
         now = time.time(); row = rated(self.db, now - 4000)
@@ -64,7 +64,7 @@ class DiscordTest(unittest.TestCase):
         self.assertIn('Still climbing call $WEIGHTS', self.fake.reqs[2][2]['content'])
 
     def test_free_channel_gets_results_only(self):
-        d = Discord(cfg(discord_webhook_url=HOOK, discord_free_webhook_url=FREE), self.db, self.client)
+        d = Discord(cfg(discord_webhook_url=HOOK, discord_free_webhook_url=FREE, discord_recap_hour_utc=24), self.db, self.client)
         now = time.time(); row = rated(self.db, now - 4000)
         asyncio.run(d.call(row)); self.assertEqual([u for _, u, _ in self.fake.reqs], [HOOK + '?wait=true'])   # live call: paid only
         self.db.set_outcome(row['id'], {'mc_at_rating_sol': 100, 'peak_mc_1h_sol': 300, 'mc_now_sol': 150, 'peak_x': 3.0, 'now_x': 1.5,
@@ -72,8 +72,27 @@ class DiscordTest(unittest.TestCase):
         asyncio.run(d.results(now))
         free = [(m, b) for m, u, b in self.fake.reqs if u == FREE]
         self.assertEqual(len(free), 1); e = free[0][1]['embeds'][0]
-        self.assertIn('🟢 Narrative call $CLOWN', e['title']); self.assertIn('Peak **3.0x**', e['description'])
+        self.assertIn('🏆 Highlight · Narrative call $CLOWN reached 3.0x', e['title']); self.assertIn('Peak **3.0x**', e['description'])
         self.assertIn('DM for access', e['description']); self.assertNotIn('pump.fun/coin', json.dumps(free))
+
+    def test_free_skips_losers_and_daily_recap(self):
+        d = Discord(cfg(discord_webhook_url=HOOK, discord_free_webhook_url=FREE, discord_recap_hour_utc=13), self.db, self.client)
+        day = 1797206400.0                                        # a midnight UTC
+        rows = [rated(self.db, day - 20000 + k * 100, f'M{k}', f'T{k}') for k in range(3)]
+        for r in rows: asyncio.run(d.call(r))
+        for r, (pk, nw) in zip(rows, ((1.2, 0.5), (2.6, 1.8), (8.1, 0.9))):
+            self.db.set_outcome(r['id'], {'mc_at_rating_sol': 100, 'peak_mc_1h_sol': 100 * pk, 'mc_now_sol': 100 * nw, 'peak_x': pk, 'now_x': nw,
+                                          'trough_x': 0.4, 'minutes': 60, 'final': True})
+        asyncio.run(d.results(day + 3600))                       # before 13:00 UTC: no recap yet
+        free = [b for _, u, b in self.fake.reqs if u == FREE]
+        self.assertEqual(len(free), 2); self.assertNotIn('$T0', json.dumps(free))     # the 1.2x loser is not a highlight
+        asyncio.run(d.results(day + 13 * 3600 + 5)); asyncio.run(d.results(day + 13 * 3600 + 65))
+        recaps = [(u, b) for _, u, b in self.fake.reqs if 'Daily recap' in json.dumps(b)]
+        self.assertEqual([u for u, _ in recaps], [HOOK, FREE])  # once a day, both channels
+        txt = recaps[0][1]['embeds'][0]['description']
+        for part in ('Calls: **3**', 'Up after 1 hour: **1**', 'Down: **2**', 'or more: **2**', 'best $T2 **8.1x**', 'Median after 1 hour: **0.9x**'):
+            self.assertIn(part, txt)
+        self.assertIn('DM for access', recaps[1][1]['embeds'][0]['description'])
 
     def test_off_without_webhook(self):
         d = Discord(cfg(), self.db, self.client); self.assertFalse(d.enabled)

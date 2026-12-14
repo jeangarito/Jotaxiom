@@ -107,6 +107,10 @@ class DB:
     def discord_done(self, key, result):
         self._q('UPDATE discord_posts SET done = 1, result = ? WHERE key = ?', (json.dumps(result), key))
 
+    def discord_calls(self, since, until):
+        rows = self._q('SELECT kind, label, t, result FROM discord_posts WHERE t >= ? AND t < ? ORDER BY t', (since, until))
+        return [{'kind': k, 'label': l, 't': t, 'result': json.loads(r) if r else None} for k, l, t, r in rows]
+
     def eval_by_id(self, eval_id):
         r = self._q('SELECT * FROM evals WHERE id = ?', (eval_id,))
         return self._row(r[0]) if r else None

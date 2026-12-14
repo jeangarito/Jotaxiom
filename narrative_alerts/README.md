@@ -195,8 +195,11 @@ line ("🟢 1h result · ... Peak 2.5x · after 1 hour 1.4x" or 🔴), losers in
 Narrative calls are measured from the bot's own feed (market cap at the rating, peak and last value in the next hour);
 'Still climbing' calls from DexScreener, checked every minute from the alert. Posts never ping anyone (no @everyone).
 
-With `DISCORD_FREE_WEBHOOK_URL` (a second webhook, e.g. a free channel) the free channel gets only the 1-hour results, winners
-and losers, with the time the call was made in the paid channel and `DISCORD_FREE_NOTE`; never the live call or its links.
+With `DISCORD_FREE_WEBHOOK_URL` (a second webhook, e.g. a free channel) the free channel gets highlights: the calls that peaked
+at `DISCORD_FREE_MIN_X` (default 2x) or more within the hour, with the time they were called in the paid channel and
+`DISCORD_FREE_NOTE`; never the live call or its links. So that highlights do not read as "every call wins", both channels also
+get a daily recap at `DISCORD_RECAP_HOUR_UTC` (default 13 UTC) counting every call of 24 hours: how many, up / down after an hour,
+how many reached 2x, the best one and the median.
 
 ### Client access keys
 

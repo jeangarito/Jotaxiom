@@ -115,6 +115,7 @@ class Discord:
         add a short result message. Narrative calls use the bot's own outcome (peak / last market cap in the hour after rating)."""
         if not self.enabled:
             return
+        await self.daily(now)
         open_ = self.db.discord_open()
         runners = [p for p in open_ if p['kind'] == 'runner' and p['mc_usd']]
         markets = {}
@@ -146,6 +147,43 @@ class Discord:
             if res is not None:
                 await self._publish(p, res)
 
+    def recap(self, since, until):
+        """Every call made in [since, until) with its 1-hour result: the honest tally next to the highlights."""
+        rows = self.db.discord_calls(since, until)
+        done = [r for r in rows if r['result'] and not r['result'].get('unknown')]
+        if not rows:
+            return None
+        up = [r for r in done if r['result']['now_x'] >= 1]; big = [r for r in done if r['result']['peak_x'] >= self.cfg.discord_free_min_x]
+        best = max(done, key=lambda r: r['result']['peak_x'], default=None)
+        n_call = sum(r['kind'] == 'call' for r in rows); n_run = len(rows) - n_call
+        lines = [f"Calls: **{len(rows)}** ({n_call} narrative · {n_run} still climbing)",
+                 f"🟢 Up after 1 hour: **{len(up)}** · 🔴 Down: **{len(done) - len(up)}**"
+                 + (f" · ⚪ no data or pending: {len(rows) - len(done)}" if len(rows) > len(done) else ''),
+                 f"🏆 Reached {self.cfg.discord_free_min_x:g}x or more: **{len(big)}**"
+                 + (f" · best {best['label']} **{best['result']['peak_x']}x**" if best else '')]
+        if done:
+            med = sorted(r['result']['now_x'] for r in done)[len(done) // 2]
+            lines.append(f"Median after 1 hour: **{med}x**")
+        lines.append('Every call counted, winners and losers.')
+        return {'title': '📊 Daily recap · 24 hours of calls', 'description': '\n'.join(lines), 'color': GREY, 'timestamp': _iso(until)}
+
+    async def daily(self, now):
+        """Once a day at DISCORD_RECAP_HOUR_UTC: the recap of the last 24 hours, in the paid channel and the free one."""
+        if now % 86400 < self.cfg.discord_recap_hour_utc * 3600:
+            return
+        day = time.strftime('%Y-%m-%d', time.gmtime(now))
+        if self.db.get('discord_recap_day') == day:
+            return
+        self.db.put('discord_recap_day', day)
+        until = now - now % 86400 + self.cfg.discord_recap_hour_utc * 3600 - 3600     # calls of the last hour still wait for their result
+        embed = self.recap(until - 86400, until)
+        if not embed:
+            return
+        await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [embed]})
+        if self.free_url:
+            free = {**embed, 'description': embed['description'] + (f"\n{self.cfg.discord_free_note}" if self.cfg.discord_free_note else '')}
+            await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [free]}, url=self.free_url)
+
     async def _publish(self, p, res):
         if res.get('unknown'):
             line, color = 'No market data after 1 hour.', GREY
@@ -162,10 +200,10 @@ class Discord:
             await self.edit(p['msg_id'], embed)
         what = 'Still climbing call' if p['kind'] == 'runner' else 'Narrative call'
         await self._send('POST', '', {'username': self.cfg.discord_username, 'content': f"{emoji} 1h result · {what} {p['label']}: {line}"})
-        if self.free_url:
+        if self.free_url and not res.get('unknown') and res['peak_x'] >= self.cfg.discord_free_min_x:     # highlights only
             called = time.strftime('%H:%M UTC', time.gmtime(p['t']))
             await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [{
-                'title': f"{emoji} {what} {p['label']}"[:250], 'color': color,
+                'title': f"🏆 Highlight · {what} {p['label']} reached {res['peak_x']}x"[:250], 'color': color,
                 'description': f"{line}\nCalled live at {called} in the paid channel." + (f"\n{self.cfg.discord_free_note}" if self.cfg.discord_free_note else ''),
                 'footer': {'text': f"{p['mint']} · facts, not advice"}, 'timestamp': _iso(time.time())}]}, url=self.free_url)
         self.db.discord_done(p['key'], res)
