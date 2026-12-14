@@ -1,5 +1,5 @@
 """Keep secrets out of the logs: request URLs carry API keys (api-key=...), Telegram bot tokens (/bot<token>/) and Discord
-webhook tokens. httpx logs every request URL at INFO, so it is set to WARNING; every log line is also masked."""
+webhook tokens. httpx (and copies of it, such as httpx2) log every request URL at INFO: those lines are dropped; every log line is also masked."""
 import logging, re
 
 PATTERNS = [(re.compile(r'(?i)((?:api[-_]?key|token|key|secret)=)[^&\s"\']+'), r'\1***'),
@@ -15,6 +15,8 @@ def mask(s: str) -> str:
 
 class Mask(logging.Filter):
     def filter(self, record):
+        if record.levelno < logging.WARNING and record.name.split('.')[0].startswith(('httpx', 'httpcore')):
+            return False        # per-request lines of httpx and its copies (httpx2 inside the Anthropic SDK)
         try:
             msg = record.getMessage()
         except Exception:
