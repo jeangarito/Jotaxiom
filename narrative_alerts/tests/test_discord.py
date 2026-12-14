@@ -108,11 +108,13 @@ class DiscordTest(unittest.TestCase):
         asyncio.run(d.results(monday - 2 * 86400, mk))
         mk.mk = {'M0': {'mc_usd': 90_000}}                                                      # fell back: the best is kept
         d._track_t = 0; asyncio.run(d.results(monday - 86400, mk))
-        asyncio.run(d.results(monday + 13 * 3600 + 1)); asyncio.run(d.results(monday + 13 * 3600 + 61))
+        mk.mk = {'M0': {'mc_usd': 250}, 'M1': {'mc_usd': 6_000}}                               # T0 rugged since
+        asyncio.run(d.results(monday + 13 * 3600 + 1, mk)); asyncio.run(d.results(monday + 13 * 3600 + 61, mk))
         lb = [b for _, u, b in self.fake.reqs if u == BOARD]
         self.assertEqual(len(lb), 1)                                                            # once per week
         txt = lb[0]['embeds'][0]['description']; self.assertIn('Weekly leaderboard', lb[0]['embeds'][0]['title'])
-        self.assertTrue(txt.startswith('🥇 [$T0](https://dexscreener.com/solana/M0) **80.0x**'), txt)
+        self.assertTrue(txt.startswith('🥇 [$T0](https://dexscreener.com/solana/M0) **80.0x** best · now 0.05x 🔻'), txt)
+        self.assertIn('**2.2x** best · now 1.20x ·', txt); self.assertIn("'now' is the price when this was posted", txt)
         self.assertIn('🥈 [$T1]', txt); self.assertIn('**2.2x**', txt); self.assertIn('narrative call at $5.0k', txt)
         self.assertIn('Calls: **3** · reached 2x or more: **2**', txt); self.assertIn('Down: **3**', txt)
 

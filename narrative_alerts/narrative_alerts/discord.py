@@ -124,7 +124,7 @@ class Discord:
         await self.daily(now)
         if market and now - self._track_t >= 300:
             self._track_t = now; await self.track(now, market)
-        await self.leaderboards(now)
+        await self.leaderboards(now, market)
         open_ = self.db.discord_open()
         runners = [p for p in open_ if p['kind'] == 'runner' and p['mc_usd']]
         markets = {}
@@ -221,8 +221,20 @@ class Discord:
             if best and best != r['long_peak_usd']:
                 self.db.discord_long_peak(r['key'], best, t)
 
-    def board(self, since, until, title):
-        """Top 10 calls of [since, until) by their best price after the call, plus the honest tally of all of them."""
+    async def _now_mc(self, since, until, market):
+        """mint -> market cap right now, for the calls of a leaderboard (empty when the market cannot be read)."""
+        if market is None:
+            return {}
+        try:
+            mk = await market.tokens_many(sorted({r['mint'] for r in self.db.discord_board(since, until)}))
+        except Exception:
+            return {}
+        return {m: t['mc_usd'] for m, t in mk.items() if t.get('mc_usd')}
+
+    def board(self, since, until, title, now_mc=None):
+        """Top 10 calls of [since, until) by their best price after the call, plus the honest tally of all of them. now_mc
+        (mint -> market cap now) adds where each one is today: a best of 16x can be worth nothing a few hours later."""
+        now_mc = now_mc or {}
         rows = self.db.discord_board(since, until)
         if not rows:
             return None
@@ -239,7 +251,9 @@ class Discord:
         for k, r in enumerate(ranked):
             what = 'still climbing' if r['kind'] == 'runner' else 'narrative'
             when = time.strftime('%b %d', time.gmtime(r['t']))
-            lines.append(f"{medal.get(k, f'{k + 1}.')} [{r['label']}](https://dexscreener.com/solana/{r['mint']}) **{r['x']}x** · "
+            nx = now_mc.get(r['mint']) / r['mc_usd'] if now_mc.get(r['mint']) and r['mc_usd'] else None
+            now_s = '' if nx is None else f" · now {nx:.2f}x" + (' 🔻' if nx < 0.1 else '')
+            lines.append(f"{medal.get(k, f'{k + 1}.')} [{r['label']}](https://dexscreener.com/solana/{r['mint']}) **{r['x']}x** best{now_s} · "
                          f"{what} call at {usd(r['mc_usd'])} · {when}")
         done = [r for r in rows if r['result'] and not r['result'].get('unknown')]
         up = sum(1 for r in done if r['result']['now_x'] >= 1)
@@ -249,10 +263,10 @@ class Discord:
         lines += ['', f"Calls: **{len(rows)}** · reached {self.cfg.discord_free_min_x:g}x or more: **{big}** · median best: **{med}x**",
                   f"🟢 Up after 1 hour: **{up}** · 🔴 Down: **{len(done) - up}**",
                   f"*Best price within {days:g} days of each call (DexScreener snapshots every 5 min; the latest calls are still being "
-                  f"measured). Every call counted. Facts, not advice.*"]
+                  f"measured)" + ("; 'now' is the price when this was posted" if now_mc else '') + ". Every call counted. Facts, not advice.*"]
         return {'title': title, 'description': '\n'.join(lines)[:4000], 'color': 0xf59e0b, 'timestamp': _iso(until)}
 
-    async def leaderboards(self, now):
+    async def leaderboards(self, now, market=None):
         """Weekly top 10 on Mondays and monthly top 10 on the 1st, at DISCORD_RECAP_HOUR_UTC, in the leaderboard channel."""
         if not self.board_url or now % 86400 < self.cfg.discord_recap_hour_utc * 3600:
             return
@@ -263,7 +277,7 @@ class Discord:
                 self.db.put('discord_lb_week', week)
                 since = midnight - 7 * 86400
                 e = self.board(since, midnight, f"🏆 Weekly leaderboard · {time.strftime('%b %d', time.gmtime(since))} – "
-                                                f"{time.strftime('%b %d', time.gmtime(midnight - 1))}")
+                                                f"{time.strftime('%b %d', time.gmtime(midnight - 1))}", await self._now_mc(since, midnight, market))
                 await self._board_post(e, 'weekly ' + week)
         if g.tm_mday == 1:
             month = time.strftime('%Y-%m', g)
@@ -271,7 +285,7 @@ class Discord:
                 self.db.put('discord_lb_month', month)
                 prev = time.gmtime(midnight - 86400)
                 since = midnight - prev.tm_mday * 86400
-                e = self.board(since, midnight, f"🏆 Monthly leaderboard · {time.strftime('%B %Y', prev)}")
+                e = self.board(since, midnight, f"🏆 Monthly leaderboard · {time.strftime('%B %Y', prev)}", await self._now_mc(since, midnight, market))
                 await self._board_post(e, 'monthly ' + month)
 
     async def _board_post(self, e, label):
