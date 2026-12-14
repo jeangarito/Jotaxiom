@@ -41,7 +41,7 @@ class Engine:
         self.busy: set[str] = set()
         self.adopt_tried: dict[str, float] = {}    # orphan mint -> last on-chain lookup
         self.hot = HotBoard(cfg, store, db)
-        self.runners = RunnerBoard(cfg, db, market, notifier) if market else None
+        self.runners = RunnerBoard(cfg, db, market, notifier, recheck=self.recheck) if market else None
         self.sem = asyncio.Semaphore(4)
 
     # ---------- helpers ----------
@@ -164,6 +164,38 @@ class Engine:
             for k in [k for k, t in self.adopt_tried.items() if t < now - 3600]:
                 self.adopt_tried.pop(k, None)
 
+    def _hot_flag(self, mint, safe):
+        """A token the Hot board marked unsafe keeps that as a warning: a later check that passes does not erase it."""
+        try:
+            hc = self.db.hot_call(mint)
+        except Exception:
+            hc = None
+        if hc and not hc['safe'] and not any(w['code'] == 'hot_board_unsafe' for w in safe['warnings']):
+            codes = ', '.join(c.replace('_', ' ') for c in hc['fails'][:3]) or 'failed checks'
+            safe['warnings'].append({'code': 'hot_board_unsafe', 'detail': f'the Hot board marked it unsafe earlier ({codes})'})
+        return safe
+
+    def recheck(self, mint, now=None):
+        """Safety again on the trades the live feed holds now (no network). None when the feed no longer has the token.
+        'fresh' is False when its last recorded trade is older than RUNNERS_SAFETY_FRESH_MIN (after migration the feed stops
+        seeing trades, so the fake-volume checks only cover the curve)."""
+        cfg, now = self.cfg, now or time.time()
+        with self.store.lock:
+            trades = list(self.store.trades.get(mint) or []); meta0 = dict(self.store.meta.get(mint) or {}); created_t = self.store.created.get(mint)
+        if not trades or meta0.get('adopted'):
+            return None
+        creator = meta0.get('creator')
+        creators = self.store.creators()
+        try:
+            hist = self.store.creator_db.history(creator, created_t or now, exclude=mint) if creator else None
+        except Exception:
+            hist = None
+        safe = self._hot_flag(mint, safety_mod.evaluate(trades, now, creator, cfg, max(0, len(creators.get(creator, [])) - 1) if creator else 0,
+                                                        hist, mayhem=bool(meta0.get('mayhem'))))
+        safe['checked_t'] = now; safe['last_trade_t'] = trades[-1]['t']
+        safe['fresh'] = now - trades[-1]['t'] <= cfg.runners_safety_fresh_s
+        return safe
+
     # ---------- one token ----------
     async def evaluate(self, mint):
         cfg, now = self.cfg, time.time()
@@ -195,7 +227,7 @@ class Engine:
             if curve_tokens is None:
                 curve_tokens = ((3.219e10 / price) ** 0.5 - 279_900_000) if price else None    # x*y=k of the pump.fun SOL curve
             oc = await onchain.holders(self.c, cfg.rpc_url, mint, creator, curve_tokens)
-        safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, onchain=oc, mayhem=bool(meta0.get('mayhem')))
+        safe = self._hot_flag(mint, safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, onchain=oc, mayhem=bool(meta0.get('mayhem'))))
         if not safe['passed']:      # cheap, no network: don't spend X / Claude calls on it
             self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe}})
             return None
@@ -212,8 +244,9 @@ class Engine:
             return None
 
         if cfg.check_mint_authorities:
-            safe = safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist, mint=await safety_mod.mint_check(self.c, cfg.rpc_url, mint), onchain=oc,
-                                       mayhem=bool(meta0.get('mayhem')))
+            safe = self._hot_flag(mint, safety_mod.evaluate(trades, now, creator, cfg, creator_24h, hist,
+                                                            mint=await safety_mod.mint_check(self.c, cfg.rpc_url, mint), onchain=oc,
+                                                            mayhem=bool(meta0.get('mayhem'))))
             if not safe['passed']:
                 self.db.add_eval({**base, 'status': 'blocked', 'safety_passed': False, 'data': {'safety': safe, 'meta': meta}})
                 return None

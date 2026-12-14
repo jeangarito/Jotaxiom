@@ -3,6 +3,7 @@ and one hour later the same post is updated with what happened and a short resul
 so the channel is an honest track record. Needs only DISCORD_WEBHOOK_URL (no bot account). Never logs the URL (it is a secret)."""
 import json, logging, time
 import httpx
+from .safety import safety_line
 from .tiers import INFO
 
 log = logging.getLogger('discord')
@@ -94,7 +95,7 @@ class Discord:
                   {'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False}]
         return {'title': f"📈 Still climbing · ${i.get('symbol') or ''} — {i.get('name') or ''}"[:250],
                 'description': (f'Rated {tier.lower()}, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast.",
-                'color': GREEN, 'fields': fields, 'footer': {'text': f"{i['mint']} · ✅ safety checks passed when rated · facts, not advice"},
+                'color': GREEN, 'fields': fields, 'footer': {'text': f"{i['mint']} · {safety_line(i)} · facts, not advice"},
                 'timestamp': _iso(time.time())}
 
     async def call(self, ev):

@@ -19,6 +19,8 @@ def volume_quality(trades: list[dict]) -> dict:
         return {'trades': n, 'volume_sol': 0.0}
     top3 = sum(sorted(vol.values(), reverse=True)[:3])
     loopers = {w for w in vol if buys[w] >= 2 and sells[w] >= 2}            # buy-sell-buy-sell from the same wallet
+    per = buys + sells
+    buy_n = sum(buys.values())
     sizes = Counter(round(x['sol'], 4) for x in trades if x['sol'] >= 0.005)
     repeated = sum(c for s, c in sizes.items() if c >= 5)
     return {
@@ -28,7 +30,33 @@ def volume_quality(trades: list[dict]) -> dict:
         'buyers_per_trade': round(len(buys) / n, 3),
         'dust_trade_share': round(sum(1 for x in trades if x['sol'] < 0.005) / n, 3),
         'repeated_size_share': round(repeated / n, 3),
+        'busy_wallet_share': round(sum(c for c in per.values() if c >= 5) / n, 3),     # trades by wallets with 5+ trades
+        'dust_buy_share': round(sum(1 for x in trades if x['side'] == 'buy' and x['sol'] < 0.005) / buy_n, 3) if buy_n else 0.0,
     }
+
+
+def safety_line(i: dict) -> str:
+    """What the safety checks of a 'Still climbing' alert really covered."""
+    if i.get('safety_rechecked') and i.get('safety_fresh'):
+        return '✅ safety re-checked at alert time'
+    if i.get('safety_rechecked'):
+        return '⚠️ safety re-checked on the curve trades only (trades after migration not checked)'
+    return '⚠️ safety checked only when rated, not re-checked'
+
+
+BOT_WARNINGS = ('bot_wallets', 'dust_buys')     # hold back 'Still climbing' alerts
+
+
+def dev_dump(trades, creator, window_s):
+    """(creator buy as % of supply, fraction of it sold within window_s of the first trade), or None."""
+    if not creator or not trades:
+        return None
+    t0 = trades[0]['t']
+    bought = sum(x['tokens'] for x in trades if x['side'] == 'buy' and x['wallet'] == creator)
+    if bought <= 0:
+        return None
+    sold = sum(x['tokens'] for x in trades if x['side'] == 'sell' and x['wallet'] == creator and x['t'] <= t0 + window_s)
+    return 100 * bought / SUPPLY, min(1.0, sold / bought)
 
 
 async def mint_check(client: httpx.AsyncClient, rpc_url: str, mint: str) -> dict:
@@ -85,7 +113,12 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
     h = creator_history or {}
     if (h.get('creator_sold_90pct_in_20m') or 0) > cfg.max_creator_dumps:
         fail('creator_dumps_history', f"creator dumped 90%+ within 20 min on {h['creator_sold_90pct_in_20m']} earlier tokens")
-    if f.get('dev_sold_frac') is not None and f['dev_sold_frac'] >= 0.9:
+    dd = None if partial else dev_dump(trades, creator, cfg.dev_dump_window_s)
+    dumped = bool(dd and dd[0] >= cfg.dev_dump_buy_pct and dd[1] >= cfg.dev_dump_sold_frac)
+    if dumped:
+        (fail if cfg.dev_dump_block else warn)('dev_dumped', f"the creator bought {dd[0]:.0f}% of the supply and sold {round(100 * dd[1])}% of it "
+                                               f"within {cfg.dev_dump_window_s / 60:g} min of launch")
+    if not dumped and f.get('dev_sold_frac') is not None and f['dev_sold_frac'] >= 0.9:
         warn('dev_sold', 'the creator already sold 90%+ of their buy (common; community takeover possible)')
     if (f.get('early_sellers_frac') or 0) >= 0.7:
         warn('early_buyers_exiting', f"{round(100 * f['early_sellers_frac'])}% of the first 10 buyers already sold")
@@ -101,6 +134,10 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
             fail('dust_trade_spam', f"{round(100 * vq['dust_trade_share'])}% of trades are under 0.005 SOL (bot spam)")
         if vq['repeated_size_share'] > 0.35:
             warn('repeated_trade_sizes', f"{round(100 * vq['repeated_size_share'])}% of trades repeat the exact same size (bots)")
+        if vq['busy_wallet_share'] > cfg.max_busy_wallet_share:
+            warn('bot_wallets', f"{round(100 * vq['busy_wallet_share'])}% of the last 10 min trades come from wallets trading 5+ times")
+        if vq['dust_buy_share'] >= cfg.max_dust_buy_share:
+            warn('dust_buys', f"{round(100 * vq['dust_buy_share'])}% of the last 10 min buys are under 0.005 SOL (bot spam)")
 
     if mint:
         if mint.get('ok') is None:
@@ -119,4 +156,6 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
     metrics['creator_tokens_24h'] = creator_tokens_24h
     metrics['mayhem'] = bool(mayhem)
     metrics['volume_10m'] = vq
+    if dd:
+        metrics['dev_dump'] = {'buy_pct': round(dd[0], 2), 'sold_frac_in_window': round(dd[1], 3)}
     return {'passed': not fails, 'fails': fails, 'warnings': warns, 'metrics': metrics}

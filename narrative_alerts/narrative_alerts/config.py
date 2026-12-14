@@ -67,6 +67,8 @@ class Config:
     runners_alerts: bool = field(default_factory=lambda: _b('RUNNERS_ALERTS', True))
     runners_alert_min_h1_pct: float = field(default_factory=lambda: _f('RUNNERS_ALERT_MIN_H1_PCT', 10))   # really still rising
     runners_alert_min_liq_usd: float = field(default_factory=lambda: _f('RUNNERS_ALERT_MIN_LIQUIDITY_USD', 5000))
+    # a 'Still climbing' alert says "safety re-checked" only when the checks ran on trades from the last N minutes
+    runners_safety_fresh_s: float = field(default_factory=lambda: _f('RUNNERS_SAFETY_FRESH_MIN', 10) * 60)
     skip_copies: bool = field(default_factory=lambda: _s('SKIP_COPIES', 'true').lower() in ('1', 'true', 'yes'))
     scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
 
@@ -81,6 +83,14 @@ class Config:
     min_buyers_per_trade: float = field(default_factory=lambda: _f('MIN_BUYERS_PER_TRADE', 0.20))
     max_dust_trade_share: float = field(default_factory=lambda: _f('MAX_DUST_TRADE_SHARE', 0.50))
     max_drawdown_pct: float = field(default_factory=lambda: _f('MAX_DRAWDOWN_PCT', 60))
+    # creator dump: a big creator buy sold (almost) all within the first minutes is a hard fail (DEV_DUMP_BLOCK=false: warning)
+    dev_dump_block: bool = field(default_factory=lambda: _b('DEV_DUMP_BLOCK', True))
+    dev_dump_buy_pct: float = field(default_factory=lambda: _f('DEV_DUMP_BUY_PCT', 15))
+    dev_dump_sold_frac: float = field(default_factory=lambda: _f('DEV_DUMP_SOLD_FRAC', 0.9))
+    dev_dump_window_s: float = field(default_factory=lambda: _f('DEV_DUMP_WINDOW_MIN', 5) * 60)
+    # bot activity in the last 10 minutes (warnings when rating; they hold back 'Still climbing' alerts)
+    max_busy_wallet_share: float = field(default_factory=lambda: _f('MAX_BUSY_WALLET_SHARE', 0.5))
+    max_dust_buy_share: float = field(default_factory=lambda: _f('MAX_DUST_BUY_SHARE', 0.10))
     check_mint_authorities: bool = field(default_factory=lambda: _b('CHECK_MINT_AUTHORITIES', True))
 
     # narrative scoring

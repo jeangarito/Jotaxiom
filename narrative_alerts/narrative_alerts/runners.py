@@ -3,13 +3,15 @@ the rating, also after they moved to PumpSwap. Prices from DexScreener (one call
 RUNNERS_ENTER_X times its market cap at the rating while still rising over the last hour, and leaves when it falls under
 RUNNERS_STAY_X or drops RUNNERS_MAX_DRAWDOWN from the best level seen on the board."""
 import logging, time
+from .safety import BOT_WARNINGS
 
 log = logging.getLogger('runners')
 
 
 class RunnerBoard:
-    def __init__(self, cfg, db, market, notifier=None):
+    def __init__(self, cfg, db, market, notifier=None, recheck=None):
         self.cfg, self.db, self.market, self.notifier = cfg, db, market, notifier
+        self.recheck = recheck      # mint -> safety now (engine.recheck), or None
         self.started = False        # first update after a start: tokens already on the board are recorded, not alerted
         self.members: dict[str, dict] = {}      # mint -> {'joined': t, 'peak_x': x}
         self.items: list[dict] = []
@@ -74,13 +76,37 @@ class RunnerBoard:
             h1 = (i.get('change_pct') or {}).get('h1')
             ok = (cfg.runners_alerts and self.notifier is not None and i['safe'] and (i.get('liquidity_usd') or 0) >= cfg.runners_alert_min_liq_usd
                   and h1 is not None and h1 >= cfg.runners_alert_min_h1_pct)
-            if not ok or not self.db.add_runner_alert(i, now, True):
+            if not ok:
+                continue
+            i = self._checked(i, now)
+            if not i['safe'] or not self.db.add_runner_alert(i, now, True):
                 continue
             try:
                 await self.notifier.runner_alert(i)
                 log.info('still climbing alert: %s $%s %.1fx', i['mint'], i.get('symbol'), i['x'])
             except Exception:
                 log.exception('still climbing alert failed for %s', i['mint'])
+
+    def _checked(self, i, now):
+        """Safety again at alert time. A fail, or bot activity (dust buys, wallets trading 5+ times; an earlier unsafe Hot
+        board verdict is only shown), holds the alert back; it is checked again next minute. 'safety_fresh' says whether the fake-volume
+        checks saw trades from the last minutes or only the curve before migration."""
+        s = None
+        if self.recheck is not None:
+            try:
+                s = self.recheck(i['mint'], now)
+            except Exception:
+                log.exception('safety re-check failed for %s', i['mint'])
+        if s is None:
+            return {**i, 'safety_rechecked': False, 'safety_fresh': False}
+        bots = [w['code'] for w in s['warnings'] if w['code'] in BOT_WARNINGS]
+        out = {**i, 'safety_rechecked': True, 'safety_fresh': bool(s.get('fresh')), 'safety_checked_t': now,
+               'safety_warnings': [w['code'] for w in s['warnings']]}
+        if not s['passed'] or bots:
+            why = [f['code'] for f in s['fails']] + bots
+            log.info('still climbing alert held for %s $%s: %s', i['mint'], i.get('symbol'), ', '.join(why))
+            out['safe'] = False
+        return out
 
     def state(self) -> dict:
         c = self.cfg

@@ -143,6 +143,14 @@ class DB:
     def set_hot_outcome(self, call_id, outcome):
         self._q('UPDATE hot_calls SET outcome = ? WHERE id = ?', (json.dumps(outcome), call_id))
 
+    def hot_call(self, mint):
+        """The token's first Hot board entry: {'safe', 'fails', 'entered_t'} or None."""
+        rows = self._q('SELECT entered_t, safe, data FROM hot_calls WHERE mint = ?', (mint,))
+        if not rows:
+            return None
+        r = rows[0]; d = json.loads(r[2] or '{}') if isinstance(r[2], str) else {}
+        return {'entered_t': r[0], 'safe': bool(r[1]), 'fails': d.get('fails') or []}
+
     def hot_calls(self, since):
         rows = self._q('SELECT mint, symbol, entered_t, mc_sol, sol_usd, safe, tier, outcome FROM hot_calls WHERE entered_t > ? ORDER BY entered_t DESC', (since,))
         return [{'mint': r[0], 'symbol': r[1], 'entered_t': r[2], 'mc_sol': r[3], 'sol_usd': r[4], 'safe': bool(r[5]), 'tier': r[6],

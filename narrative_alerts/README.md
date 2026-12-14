@@ -97,9 +97,9 @@ market cap at the rating while still up over the last hour, and leaves under `RU
 `RUNNERS_MAX_DRAWDOWN_PCT` (40%) below its best level on the board. Ranked by how many times it went up since the rating.
 
 **Alerts.** When a token joins Still climbing, the bot sends one alert (Web Push and Telegram, to every subscriber whatever
-their tier setting) if it passed the safety checks when rated and has at least `RUNNERS_ALERT_MIN_LIQUIDITY_USD` of liquidity
+their tier setting) if it passed the safety checks and has at least `RUNNERS_ALERT_MIN_LIQUIDITY_USD` of liquidity
 (default $5,000), and only while it is really rising: at least `RUNNERS_ALERT_MIN_H1_PCT` (default 10%) up over the last hour,
-checked every minute while it is on the board. Each token alerts once, ever: leaving and rejoining, or a restart, does not repeat it, and tokens already on the
+checked every minute while it is on the board. Just before sending, the safety checks run again on the trades the live feed holds: a fail (for example a creator dump), or bot activity in the last 10 minutes (`MAX_BUSY_WALLET_SHARE` of trades from wallets trading 5+ times, `MAX_DUST_BUY_SHARE` of buys under 0.005 SOL), holds the alert back until the next minute. The feed only sees the pump.fun curve, so after migration the alert says the re-check covered the curve trades only, and it says "re-checked at alert time" only when the feed saw trades in the last `RUNNERS_SAFETY_FRESH_MIN` minutes. A token the Hot board marked unsafe keeps that as a warning even if a later check passes. Each token alerts once, ever: leaving and rejoining, or a restart, does not repeat it, and tokens already on the
 board when the app starts are recorded without an alert. The alert says how far it is already up: by then it is at least
 `RUNNERS_ENTER_X` times its rated market cap, so it comes late by design. `RUNNERS_ALERTS=false` turns it off.
 

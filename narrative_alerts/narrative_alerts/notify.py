@@ -2,6 +2,7 @@
 import asyncio, hmac, html, json, logging, time
 from .clients import key_hash
 import httpx
+from .safety import safety_line
 from .tiers import INFO, ORDER, at_least
 
 log = logging.getLogger('notify')
@@ -54,7 +55,7 @@ def runner_text(i: dict, link: str, ref_code: str = '') -> str:
              ' · '.join(p for p in (f"{ch['h1']:+.0f}% 1h" if ch.get('h1') is not None else '', f"{ch['m5']:+.0f}% 5m" if ch.get('m5') is not None else '',
                                    'on the curve' if i.get('on_curve') else f"on {e(i.get('dex') or 'a DEX')}",
                                    f"${fmt(i.get('liquidity_usd'))} liquidity" if i.get('liquidity_usd') else '') if p),
-             (f'Rated: {e(tier)} · ' if tier else '') + '✅ passed the safety checks when rated',
+             (f'Rated: {e(tier)} · ' if tier else '') + safety_line(i),
              f"<i>Already up {i['x']}x: late entries can fall fast. Facts, not advice.</i>",
              f"<code>{i['mint']}</code>",
              f'<a href="{e(link)}"><b>See on {"Stonk" if i.get("launchpad") == "stonk" else "pump"}</b></a> · '
