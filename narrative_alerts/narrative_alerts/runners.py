@@ -53,7 +53,9 @@ class RunnerBoard:
             r, r0 = last[m], first[m]
             items.append({'mint': m, 'symbol': r.get('symbol') or mk.get('symbol'), 'name': r.get('name') or mk.get('name'),
                           'tier': r.get('tier'), 'score': r.get('score'), 'launchpad': (r.get('data') or {}).get('launchpad'), 'rated_t': r0['evaluated_t'], 'created_t': r0.get('created_t'),
-                          'safe': bool(r.get('safety_passed')), 'mc_at_rating_usd': round(mc0), 'mc_usd': mk['mc_usd'],
+                          'safe': bool(r.get('safety_passed')),
+                          'safety_warnings': [w.get('code') for w in ((r.get('data') or {}).get('safety') or {}).get('warnings') or []],
+                          'mc_at_rating_usd': round(mc0), 'mc_usd': mk['mc_usd'],
                           'x': round(x, 2), 'peak_x': round(members[m]['peak_x'], 2), 'change_pct': mk.get('change_pct') or {},
                           'on_curve': mk.get('on_curve'), 'dex': mk.get('dex'), 'volume_h24_usd': mk.get('volume_h24_usd'),
                           'liquidity_usd': mk.get('liquidity_usd'), 'txns_h1': mk.get('txns_h1'), 'on_board_s': round(now - members[m]['joined'])})

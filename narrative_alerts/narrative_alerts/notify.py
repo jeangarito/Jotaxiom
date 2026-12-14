@@ -2,7 +2,7 @@
 import asyncio, hmac, html, json, logging, time
 from .clients import key_hash
 import httpx
-from .safety import safety_line
+from .safety import safety_line, dev_dumped, DEV_DUMP_LINE
 from .tiers import INFO, ORDER, at_least
 
 log = logging.getLogger('notify')
@@ -56,6 +56,7 @@ def runner_text(i: dict, link: str, ref_code: str = '') -> str:
                                    'on the curve' if i.get('on_curve') else f"on {e(i.get('dex') or 'a DEX')}",
                                    f"${fmt(i.get('liquidity_usd'))} liquidity" if i.get('liquidity_usd') else '') if p),
              (f'Rated: {e(tier)} · ' if tier else '') + safety_line(i),
+             f'<b>{DEV_DUMP_LINE}</b>' if dev_dumped(i) else '',
              f"<i>Already up {i['x']}x: late entries can fall fast. Facts, not advice.</i>",
              f"<code>{i['mint']}</code>",
              f'<a href="{e(link)}"><b>See on {"Stonk" if i.get("launchpad") == "stonk" else "pump"}</b></a> · '
@@ -142,7 +143,7 @@ class Notifier:
         import time as _t
         i = {**i, 'alert_t': _t.time()}; link = self.cfg.pump_url(i['mint'], i.get('launchpad'))
         payload = {'title': f"📈 Still climbing · ${i.get('symbol') or ''} {i['x']}x since rated",
-                   'body': f"${fmt(i.get('mc_at_rating_usd'))} → ${fmt(i.get('mc_usd'))} MC" + (f" · {i['change_pct']['h1']:+.0f}% 1h" if (i.get('change_pct') or {}).get('h1') is not None else ''),
+                   'body': f"${fmt(i.get('mc_at_rating_usd'))} → ${fmt(i.get('mc_usd'))} MC" + (f" · {i['change_pct']['h1']:+.0f}% 1h" if (i.get('change_pct') or {}).get('h1') is not None else '') + (' · ⚠️ dev dumped' if dev_dumped(i) else ''),
                    'tier': i.get('tier') or 'regular', 'color': '#22c55e', 'url': f"/#/token/{i['mint']}", 'tag': 'climb-' + i['mint'], 'pump_url': link}
         pushed = await self.push(payload)
         text = runner_text(i, link, self.cfg.pump_ref_code); tg = 0

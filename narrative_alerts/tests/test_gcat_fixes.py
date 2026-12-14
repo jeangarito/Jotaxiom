@@ -105,6 +105,10 @@ class Recheck(unittest.TestCase):
         bots = lambda m, now: {'passed': True, 'fails': [], 'warnings': [{'code': 'dust_buys'}], 'fresh': True}
         _b, n, _ = self._board(bots); self.assertEqual(n.sent, [])
 
+    def test_rating_warnings_carried(self):
+        b, n, now = self._board(lambda m, now: None)
+        self.assertEqual(b.items[0]['safety_warnings'], [])
+
     def test_runner_without_feed_data_still_alerts_but_says_so(self):
         _b, n, _ = self._board(lambda m, now: None); self.assertEqual(n.sent, ['M'])
 
@@ -116,6 +120,14 @@ class Footer(unittest.TestCase):
         self.assertIn('curve trades only', runner_text({**i, 'safety_rechecked': True, 'safety_fresh': False}, 'u'))
         self.assertIn('✅ safety re-checked at alert time', runner_text({**i, 'safety_rechecked': True, 'safety_fresh': True}, 'u'))
         self.assertNotIn('passed the safety checks when rated', runner_text(i, 'u'))
+
+    def test_dev_dump_line(self):
+        from narrative_alerts.discord import Discord
+        i = {'mint': 'M1', 'symbol': 'GCAT', 'name': 'Google Cat', 'x': 4.7, 'mc_at_rating_usd': 8000, 'mc_usd': 38000, 'safe': True}
+        self.assertNotIn('creator sold', runner_text(i, 'u'))
+        d = {**i, 'safety_warnings': ['dev_sold', 'dev_dumped']}
+        self.assertIn('The creator sold their whole launch buy', runner_text(d, 'u'))
+        self.assertIn('The creator sold their whole launch buy', Discord(cfg(), None, None).runner_embed(d)['description'])
 
 
 if __name__ == '__main__':

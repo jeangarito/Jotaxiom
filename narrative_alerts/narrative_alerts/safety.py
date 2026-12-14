@@ -44,6 +44,13 @@ def safety_line(i: dict) -> str:
     return '⚠️ safety checked only when rated, not re-checked'
 
 
+DEV_DUMP_LINE = '⚠️ The creator sold their whole launch buy in the first minutes'
+
+
+def dev_dumped(i: dict) -> bool:
+    return 'dev_dumped' in (i.get('safety_warnings') or [])
+
+
 BOT_WARNINGS = ('bot_wallets', 'dust_buys')     # hold back 'Still climbing' alerts
 
 
