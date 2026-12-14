@@ -248,6 +248,13 @@ async def remind_expiring(cfg, db, notifier, now: float, days: float = 3):
                                           f"({time.strftime('%b %d, %Y', time.gmtime(c['expires_t']))}). Contact the seller to renew it.")
 
 
+def as_command(text: str, client_bot: bool) -> str:
+    """A client key pasted alone in the clients' bot counts as /start KEY."""
+    if client_bot and text.startswith('na_') and len(text.split()) == 1:
+        return '/start ' + text
+    return text
+
+
 async def _poll(cfg, db, notifier, client, feed_fn, token, offset_key, prefix, client_bot):
     """Long-polls one bot. Only one program may poll a bot token: a 409 means another program polls this one."""
     base = f'https://api.telegram.org/bot{token}'
@@ -273,6 +280,7 @@ async def _poll(cfg, db, notifier, client, feed_fn, token, offset_key, prefix, c
                 offset = u['update_id'] + 1; db.put(offset_key, offset)
                 msg = u.get('message') or {}
                 text = (msg.get('text') or '').strip(); chat = str((msg.get('chat') or {}).get('id', ''))
+                text = as_command(text, client_bot)
                 if not chat or not text.startswith('/') or (msg.get('chat') or {}).get('type') != 'private':
                     continue
                 had_key = await handle_command(cfg, db, notifier, prefix + chat, text, feed_fn, client_bot)

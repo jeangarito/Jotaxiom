@@ -5,7 +5,7 @@ import httpx
 from tests.helpers import cfg
 from narrative_alerts.clients import key_hash, new_key
 from narrative_alerts.db import DB
-from narrative_alerts.notify import Notifier, handle_command, remind_expiring
+from narrative_alerts.notify import Notifier, as_command, handle_command, remind_expiring
 
 
 class FakeTelegram:
@@ -42,6 +42,12 @@ class TelegramClientsTest(unittest.TestCase):
         self.db.extend_client(self.cid, 30 * 86400, time.time())
         self.assertIn('client:42', [c for c, _ in self.db.chats()])        # renewing brings the chat back, same tier
         self.assertEqual(self.db.chat_info('client:42')[0], 'regular')
+
+    def test_key_pasted_alone(self):
+        self.assertEqual(as_command(self.key, True), '/start ' + self.key)
+        self.assertEqual(as_command(self.key, False), self.key)              # main bot: unchanged
+        self.assertEqual(as_command('hello', True), 'hello')
+        self.assertTrue(self.cmd(as_command(self.key, True))); self.assertIn('Access until', self.tg.sent[-1][2])
 
     def test_owner_key_and_reminder(self):
         self.assertTrue(self.cmd('/start adm', chat='client:7')); self.assertIn('Alerts on', self.tg.sent[-1][2])
