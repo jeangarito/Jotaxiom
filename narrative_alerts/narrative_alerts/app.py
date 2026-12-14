@@ -288,6 +288,7 @@ async def run(cfg: Config):
 def main():
     a = argparse.ArgumentParser(); a.add_argument('--demo', action='store_true', help='sample data, no network'); o = a.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')
+    from .logsafe import install; install()
     cfg = Config()
     if o.demo:
         import uvicorn
