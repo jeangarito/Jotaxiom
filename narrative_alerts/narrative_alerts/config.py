@@ -103,6 +103,11 @@ class Config:
     alert_min_tier: str = field(default_factory=lambda: _s('ALERT_MIN_TIER', 'high'))
     telegram_bot_token: str = field(default_factory=lambda: _s('TELEGRAM_BOT_TOKEN'))
     telegram_chat_id: str = field(default_factory=lambda: _s('TELEGRAM_CHAT_ID'))      # optional: /start in the bot also subscribes a chat
+    # Discord: a channel webhook (Server settings > Integrations > Webhooks). Each call is posted, and its 1-hour result added
+    discord_webhook_url: str = field(default_factory=lambda: _s('DISCORD_WEBHOOK_URL'))
+    discord_username: str = field(default_factory=lambda: _s('DISCORD_USERNAME', 'Narrative Alerts'))
+    discord_calls_min_tier: str = field(default_factory=lambda: _s('DISCORD_CALLS_MIN_TIER', 'high'))
+    discord_runners: bool = field(default_factory=lambda: _b('DISCORD_RUNNERS', True))
     telegram_commands: bool = field(default_factory=lambda: _b('TELEGRAM_COMMANDS', True))
     vapid_public_key: str = field(default_factory=lambda: _s('VAPID_PUBLIC_KEY'))
     vapid_private_key: str = field(default_factory=lambda: _s('VAPID_PRIVATE_KEY'))

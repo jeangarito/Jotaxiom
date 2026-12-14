@@ -266,6 +266,12 @@ class Engine:
             log.info('ALERT %s $%s %s %.0f -> %s', tier, base['symbol'], mint, score, res)
         else:
             log.info('rated %s $%s %.0f', tier, base['symbol'], score)
+        dc = getattr(self.notify, 'discord', None)
+        if dc is not None and dc.enabled and at_least(tier, cfg.discord_calls_min_tier):
+            try:
+                await dc.call(row)
+            except Exception:
+                log.exception('discord post failed for %s', mint)
         return row
 
     # ---------- coins paired with USDC, a tokenized stock or another coin instead of SOL ----------
@@ -300,6 +306,15 @@ class Engine:
             elif not info:
                 self.store.set_quote(q, symbol, dec, None, name)        # price not found yet: its coins' trades wait unpriced
                 log.info('no price yet for quote token %s', q)
+
+    async def _discord_guarded(self, now):
+        dc = getattr(self.notify, 'discord', None)
+        if dc is None or not dc.enabled:
+            return
+        try:
+            await dc.results(now, self.market)
+        except Exception:
+            log.exception('discord results failed')
 
     async def _runners_guarded(self, now):
         try:
@@ -407,6 +422,7 @@ class Engine:
                 if now - last_outcomes > 60:
                     self.update_outcomes(now); last_outcomes = now
                     asyncio.create_task(self._hot_outcomes_guarded(now))
+                    asyncio.create_task(self._discord_guarded(now))
                     if self.market:
                         self.hot.sol_usd = await self.market.sol_usd()
             except asyncio.CancelledError:

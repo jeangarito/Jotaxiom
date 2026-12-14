@@ -19,6 +19,8 @@ class DB:
         CREATE TABLE IF NOT EXISTS hot_calls (id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT UNIQUE, symbol TEXT, name TEXT,
             entered_t REAL, mc_sol REAL, sol_usd REAL, safe INTEGER, tier TEXT, data TEXT, outcome TEXT);
         CREATE INDEX IF NOT EXISTS hot_calls_t ON hot_calls(entered_t);
+        CREATE TABLE IF NOT EXISTS discord_posts (key TEXT PRIMARY KEY, kind TEXT, msg_id TEXT, t REAL, mint TEXT, mc_usd REAL,
+            peak_usd REAL, last_usd REAL, done INTEGER DEFAULT 0, label TEXT, embed TEXT, result TEXT);
         CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
         ''')
 
@@ -68,6 +70,35 @@ class DB:
     def runner_alerts(self, since):
         return [{'mint': r[0], 't': r[1], 'x': r[2], 'mc_usd': r[3], 'sent': bool(r[4])}
                 for r in self._q('SELECT mint, t, x, mc_usd, sent FROM runner_alerts WHERE t > ? ORDER BY t', (since,))]
+
+    # Discord posts: one per call; done once its 1-hour result is published (or when the post itself failed)
+    def discord_new(self, key):
+        return not self._q('SELECT 1 FROM discord_posts WHERE key = ?', (key,))
+
+    def discord_has(self, kind, mint):
+        return bool(self._q('SELECT 1 FROM discord_posts WHERE kind = ? AND mint = ?', (kind, mint)))
+
+    def discord_add(self, key, kind, msg_id, t, mint, mc_usd, embed, label):
+        self._q('''INSERT OR IGNORE INTO discord_posts (key, kind, msg_id, t, mint, mc_usd, peak_usd, last_usd, done, label, embed)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''', (key, kind, msg_id, t, mint, mc_usd, mc_usd, mc_usd, 0 if msg_id else 1, label,
+                                                     json.dumps(embed, ensure_ascii=False)))
+
+    def discord_open(self):
+        keys = ('key', 'kind', 'msg_id', 't', 'mint', 'mc_usd', 'peak_usd', 'last_usd', 'label', 'embed')
+        out = [dict(zip(keys, r)) for r in self._q('SELECT key, kind, msg_id, t, mint, mc_usd, peak_usd, last_usd, label, embed '
+                                                   'FROM discord_posts WHERE done = 0 ORDER BY t')]
+        for p in out: p['embed'] = json.loads(p['embed'] or 'null')
+        return out
+
+    def discord_peak(self, key, peak, last):
+        self._q('UPDATE discord_posts SET peak_usd = ?, last_usd = ? WHERE key = ?', (peak, last, key))
+
+    def discord_done(self, key, result):
+        self._q('UPDATE discord_posts SET done = 1, result = ? WHERE key = ?', (json.dumps(result), key))
+
+    def eval_by_id(self, eval_id):
+        r = self._q('SELECT * FROM evals WHERE id = ?', (eval_id,))
+        return self._row(r[0]) if r else None
 
     def open_hot_calls(self, since):
         rows = self._q('''SELECT id, mint, entered_t, mc_sol, outcome FROM hot_calls WHERE entered_t > ?

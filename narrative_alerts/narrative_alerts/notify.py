@@ -83,6 +83,8 @@ def fmt(n):
 class Notifier:
     def __init__(self, cfg, db, client: httpx.AsyncClient):
         self.cfg, self.db, self.c = cfg, db, client
+        from .discord import Discord
+        self.discord = Discord(cfg, db, client)
         if cfg.telegram_chat_id:
             for cid in cfg.telegram_chat_id.split(','):
                 if cid.strip() and not any(c == cid.strip() for c, _ in db.chats()):
@@ -139,7 +141,8 @@ class Notifier:
         for chat_id, _min_tier in self.db.chats():
             if await self.telegram(chat_id, text):
                 tg += 1
-        return {'push': pushed, 'telegram': tg}
+        dc = bool(await self.discord.runner(i)) if self.cfg.discord_runners else False
+        return {'push': pushed, 'telegram': tg, 'discord': dc}
 
     async def alert(self, ev: dict):
         t = INFO[ev['tier']]; n = (ev['data'].get('narrative') or {}); m = (ev['data'].get('safety') or {}).get('metrics') or {}

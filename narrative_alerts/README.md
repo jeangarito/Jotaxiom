@@ -185,6 +185,15 @@ What pump.fun's [Referral Program Terms](https://pump.fun/docs/referral-rewards)
 - No use of the pump.fun logo without permission ([Trademark Guidelines](https://pump.fun/docs/trademark-guidelines)): the button uses
   a neutral icon and the text "See on pump", plus "Not affiliated with pump.fun". Nothing in the app says a token will go up.
 
+### Discord (track record channel)
+
+Set `DISCORD_WEBHOOK_URL` to a channel webhook (Server settings > Integrations > Webhooks > New webhook > Copy URL; no bot
+account needed). The bot then posts every narrative call from `DISCORD_CALLS_MIN_TIER` up (default high; one post per token,
+re-ratings are not reposted) and every 'Still climbing' alert. One hour later it edits the post with the result and adds a short
+line ("🟢 1h result · ... Peak 2.5x · after 1 hour 1.4x" or 🔴), losers included, so the channel is an honest record.
+Narrative calls are measured from the bot's own feed (market cap at the rating, peak and last value in the next hour);
+'Still climbing' calls from DexScreener, checked every minute from the alert. Posts never ping anyone (no @everyone).
+
 ### Telegram
 Put the bot token from @BotFather in `TELEGRAM_BOT_TOKEN`, start the service, then in Telegram send the bot `/start <ADMIN_TOKEN>`.
 Commands: `/min high` (or `very_high`, `regular`, `low`, `very_bad`), `/last`, `/status`, `/stop`.
