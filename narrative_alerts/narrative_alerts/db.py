@@ -76,12 +76,16 @@ class DB:
     # 'Still climbing' alerts: one row per token, the first time it joined (sent = 0 when it was only recorded, not alerted)
     def add_runner_alert(self, item: dict, t: float, sent: bool) -> bool:
         with self.lock:
-            cur = self.db.execute('INSERT OR IGNORE INTO runner_alerts (mint, t, x, mc_usd, sent, data) VALUES (?,?,?,?,?,?)',
+            # a row only recorded (sent = 0) is replaced by the real alert; a sent alert is never repeated
+            cur = self.db.execute('''INSERT INTO runner_alerts (mint, t, x, mc_usd, sent, data) VALUES (?,?,?,?,?,?)
+                ON CONFLICT(mint) DO UPDATE SET t = excluded.t, x = excluded.x, mc_usd = excluded.mc_usd, sent = excluded.sent,
+                data = excluded.data WHERE runner_alerts.sent = 0 AND excluded.sent = 1''',
                                   (item['mint'], t, item.get('x'), item.get('mc_usd'), int(sent), json.dumps(item, ensure_ascii=False)))
             return cur.rowcount > 0
 
     def runner_alert_exists(self, mint):
-        return bool(self._q('SELECT 1 FROM runner_alerts WHERE mint = ?', (mint,)))
+        """True once a 'Still climbing' alert was really sent for this mint."""
+        return bool(self._q('SELECT 1 FROM runner_alerts WHERE mint = ? AND sent = 1', (mint,)))
 
     def runner_alerts(self, since):
         return [{'mint': r[0], 't': r[1], 'x': r[2], 'mc_usd': r[3], 'sent': bool(r[4])}

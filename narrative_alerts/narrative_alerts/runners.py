@@ -13,7 +13,6 @@ class RunnerBoard:
         self.cfg, self.db, self.market, self.notifier = cfg, db, market, notifier
         self.recheck = recheck      # mint -> safety now (engine.recheck), or None
         self.held: dict[str, str] = {}   # mint -> reasons last logged
-        self.started = False        # first update after a start: tokens already on the board are recorded, not alerted
         self.members: dict[str, dict] = {}      # mint -> {'joined': t, 'peak_x': x}
         self.items: list[dict] = []
         self.updated_t = 0.0
@@ -65,19 +64,16 @@ class RunnerBoard:
         new = items      # every member without an alert row yet is checked each minute (see _alerts)
         self.members, self.items, self.updated_t = members, items, now
         await self._alerts(new, now)
-        self.started = True
         return items
 
     async def _alerts(self, new, now):
         """One alert per token, ever, while it is on the board: once it passed safety, has enough liquidity to exit and is really
         still rising (RUNNERS_ALERT_MIN_H1_PCT over the last hour). A member that does not qualify yet is checked again next minute.
-        Members already on the board when the app starts are recorded without an alert."""
+        A restart does not skip anyone: only a sent alert is remembered, so members on the board at start still get theirs."""
         cfg = self.cfg
         for i in new:
             if self.db.runner_alert_exists(i['mint']):
                 continue
-            if not self.started:
-                self.db.add_runner_alert(i, now, False); continue
             h1 = (i.get('change_pct') or {}).get('h1')
             since_mig = None if i.get('on_curve') or not i.get('pair_created_t') else now - i['pair_created_t']
             ok = (cfg.runners_alerts and self.notifier is not None and i['safe'] and (i.get('liquidity_usd') or 0) >= cfg.runners_alert_min_liq_usd

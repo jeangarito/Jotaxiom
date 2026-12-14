@@ -21,19 +21,20 @@ class RunnerAlertTest(unittest.TestCase):
         db.add_eval({'mint': 'BAD', 'evaluated_t': now - 2900, 'status': 'rated', 'tier': 'low', 'safety_passed': False, 'sol_usd': 50.0,
                      'data': {'safety': {'metrics': {'mc_sol': 100}}}})
         up = lambda mc, liq=20_000: {'mc_usd': mc, 'change_pct': {'m5': 2, 'h1': 60}, 'liquidity_usd': liq, 'dex': 'pumpswap', 'txns_h1': 200, 'pair_created_t': now - 7200}
+        db.add_runner_alert({'mint': 'OLD', 'x': 4}, now - 600, False)      # recorded without alert by an older version at a restart
         b = RunnerBoard(c, db, mk, n)
         mk.mk = {'OLD': up(20_000)}
-        asyncio.run(b.update(now)); self.assertEqual(n.sent, [])            # already on the board when the app started
+        asyncio.run(b.update(now)); self.assertEqual(n.sent, ['OLD'])        # on the board at start: still alerted
         mk.mk.update(NEW=up(15_000), THIN=up(15_000, 900), BAD=up(15_000))
-        asyncio.run(b.update(now + 60)); self.assertEqual(n.sent, ['NEW'])   # THIN: no liquidity, BAD: failed safety
+        asyncio.run(b.update(now + 60)); self.assertEqual(n.sent, ['OLD', 'NEW'])   # THIN: no liquidity, BAD: failed safety
         mk.mk.pop('NEW'); asyncio.run(b.update(now + 120))
         mk.mk['NEW'] = {'mc_usd': 6_000, 'change_pct': {'h1': -50}}; asyncio.run(b.update(now + 180))
         self.assertNotIn('NEW', b.members)
         mk.mk['NEW'] = up(30_000); asyncio.run(b.update(now + 240)); self.assertIn('NEW', b.members)
-        self.assertEqual(n.sent, ['NEW'])                                     # rejoining does not alert again
-        b2 = RunnerBoard(c, db, mk, n); b2.started = True; asyncio.run(b2.update(now + 300))
-        self.assertEqual(n.sent, ['NEW'])                                     # nor after a restart
-        self.assertEqual({r['mint']: r['sent'] for r in db.runner_alerts(0)}, {'OLD': False, 'NEW': True})   # THIN, BAD not alerted
+        self.assertEqual(n.sent, ['OLD', 'NEW'])                              # rejoining does not alert again
+        b2 = RunnerBoard(c, db, mk, n); asyncio.run(b2.update(now + 300))
+        self.assertEqual(n.sent, ['OLD', 'NEW'])                              # nor after a restart
+        self.assertEqual({r['mint']: r['sent'] for r in db.runner_alerts(0)}, {'OLD': True, 'NEW': True})   # THIN, BAD not alerted
 
     def test_flat_hour_waits(self):
         """On the board at 4x but flat over the last hour: no alert yet; alerted once it really rises."""
