@@ -110,6 +110,8 @@ class Config:
     discord_free_note: str = field(default_factory=lambda: _s('DISCORD_FREE_NOTE', 'Live calls are for subscribers. DM for access.'))
     discord_free_min_x: float = field(default_factory=lambda: _f('DISCORD_FREE_MIN_X', 2))     # free channel: results that peaked at 2x+
     discord_recap_hour_utc: int = field(default_factory=lambda: _i('DISCORD_RECAP_HOUR_UTC', 13))  # daily recap, both channels (13 UTC = 9 AM AST)
+    discord_leaderboard_webhook_url: str = field(default_factory=lambda: _s('DISCORD_LEADERBOARD_WEBHOOK_URL'))  # weekly / monthly top 10
+    discord_track_days: float = field(default_factory=lambda: _f('DISCORD_TRACK_DAYS', 7))     # best price measured this long after a call
     discord_username: str = field(default_factory=lambda: _s('DISCORD_USERNAME', 'Narrative Alerts'))
     discord_calls_min_tier: str = field(default_factory=lambda: _s('DISCORD_CALLS_MIN_TIER', 'high'))
     discord_runners: bool = field(default_factory=lambda: _b('DISCORD_RUNNERS', True))

@@ -29,6 +29,9 @@ class Discord:
         self.url = (cfg.discord_webhook_url or '').split('?')[0].rstrip('/')
         # optional free channel: only the 1-hour results (winners and losers), never the live call
         self.free_url = (cfg.discord_free_webhook_url or '').split('?')[0].rstrip('/')
+        # optional leaderboard channel: weekly and monthly top 10 by the best price within DISCORD_TRACK_DAYS of each call
+        self.board_url = (cfg.discord_leaderboard_webhook_url or '').split('?')[0].rstrip('/')
+        self._track_t = 0.0
 
     @property
     def enabled(self):
@@ -99,7 +102,9 @@ class Discord:
         if not self.enabled or self.db.discord_has('call', ev['mint']):      # one call per token: re-ratings are not reposted
             return None
         embed = self.call_embed(ev); msg = await self.post(embed)
-        self.db.discord_add(f"eval:{ev['id']}", 'call', msg, ev['evaluated_t'], ev['mint'], None, embed, f"${ev.get('symbol') or ''}")
+        m = (ev['data'].get('safety') or {}).get('metrics') or {}; sol = ev.get('sol_usd') or ev['data'].get('sol_usd')
+        base = m['mc_sol'] * sol if m.get('mc_sol') and sol else None        # market cap at the call, in dollars
+        self.db.discord_add(f"eval:{ev['id']}", 'call', msg, ev['evaluated_t'], ev['mint'], base, embed, f"${ev.get('symbol') or ''}")
         return msg
 
     async def runner(self, i):
@@ -116,6 +121,9 @@ class Discord:
         if not self.enabled:
             return
         await self.daily(now)
+        if market and now - self._track_t >= 300:
+            self._track_t = now; await self.track(now, market)
+        await self.leaderboards(now)
         open_ = self.db.discord_open()
         runners = [p for p in open_ if p['kind'] == 'runner' and p['mc_usd']]
         markets = {}
@@ -183,6 +191,87 @@ class Discord:
         if self.free_url:
             free = {**embed, 'description': embed['description'] + (f"\n{self.cfg.discord_free_note}" if self.cfg.discord_free_note else '')}
             await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [free]}, url=self.free_url)
+
+    # ---------- best price within DISCORD_TRACK_DAYS, and the leaderboard ----------
+    async def track(self, now, market):
+        """Every 5 minutes: market cap of every call of the last DISCORD_TRACK_DAYS (DexScreener, 30 tokens per request), keeping
+        the best seen. Snapshots, so a spike between two of them is missed: the best is a floor, never inflated."""
+        rows = [r for r in self.db.discord_board(now - self.cfg.discord_track_days * 86400, now + 1)]
+        if not rows:
+            return
+        try:
+            mk = await market.tokens_many(sorted({r['mint'] for r in rows}))
+        except Exception:
+            return
+        for r in rows:
+            base = r['mc_usd']
+            res = r['result'] or {}
+            if not base and res.get('from'):
+                base = res['from']; self.db.discord_set_base(r['key'], base)
+            if not base:
+                continue
+            best = max(r['long_peak_usd'] or 0, (res.get('peak_x') or 0) * base)       # the 1-hour peak counts too
+            mc = (mk.get(r['mint']) or {}).get('mc_usd')
+            t = r['long_peak_t'] or r['t']
+            if mc and mc > best:
+                best, t = mc, now
+            if best and best != r['long_peak_usd']:
+                self.db.discord_long_peak(r['key'], best, t)
+
+    def board(self, since, until, title):
+        """Top 10 calls of [since, until) by their best price after the call, plus the honest tally of all of them."""
+        rows = self.db.discord_board(since, until)
+        if not rows:
+            return None
+        def best_x(r):
+            res = r['result'] or {}
+            if r['mc_usd'] and r['long_peak_usd']:
+                return max(r['long_peak_usd'] / r['mc_usd'], res.get('peak_x') or 0)
+            return res.get('peak_x') or 0
+        for r in rows:
+            r['x'] = round(best_x(r), 2)
+        ranked = sorted([r for r in rows if r['x'] > 0], key=lambda r: r['x'], reverse=True)[:10]
+        medal = {0: '🥇', 1: '🥈', 2: '🥉'}
+        lines = []
+        for k, r in enumerate(ranked):
+            what = 'still climbing' if r['kind'] == 'runner' else 'narrative'
+            when = time.strftime('%b %d', time.gmtime(r['t']))
+            lines.append(f"{medal.get(k, f'{k + 1}.')} [{r['label']}](https://dexscreener.com/solana/{r['mint']}) **{r['x']}x** · "
+                         f"{what} call at {usd(r['mc_usd'])} · {when}")
+        done = [r for r in rows if r['result'] and not r['result'].get('unknown')]
+        up = sum(1 for r in done if r['result']['now_x'] >= 1)
+        big = sum(1 for r in rows if r['x'] >= self.cfg.discord_free_min_x)
+        med = sorted(r['x'] for r in rows)[len(rows) // 2]
+        days = self.cfg.discord_track_days
+        lines += ['', f"Calls: **{len(rows)}** · reached {self.cfg.discord_free_min_x:g}x or more: **{big}** · median best: **{med}x**",
+                  f"🟢 Up after 1 hour: **{up}** · 🔴 Down: **{len(done) - up}**",
+                  f"*Best price within {days:g} days of each call (DexScreener snapshots every 5 min; the latest calls are still being "
+                  f"measured). Every call counted. Facts, not advice.*"]
+        return {'title': title, 'description': '\n'.join(lines)[:4000], 'color': 0xf59e0b, 'timestamp': _iso(until)}
+
+    async def leaderboards(self, now):
+        """Weekly top 10 on Mondays and monthly top 10 on the 1st, at DISCORD_RECAP_HOUR_UTC, in the leaderboard channel."""
+        if not self.board_url or now % 86400 < self.cfg.discord_recap_hour_utc * 3600:
+            return
+        g = time.gmtime(now); midnight = now - now % 86400
+        if g.tm_wday == 0:
+            week = time.strftime('%G-W%V', g)
+            if self.db.get('discord_lb_week') != week:
+                self.db.put('discord_lb_week', week)
+                since = midnight - 7 * 86400
+                e = self.board(since, midnight, f"🏆 Weekly leaderboard · {time.strftime('%b %d', time.gmtime(since))} – "
+                                                f"{time.strftime('%b %d', time.gmtime(midnight - 1))}")
+                if e:
+                    await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [e]}, url=self.board_url)
+        if g.tm_mday == 1:
+            month = time.strftime('%Y-%m', g)
+            if self.db.get('discord_lb_month') != month:
+                self.db.put('discord_lb_month', month)
+                prev = time.gmtime(midnight - 86400)
+                since = midnight - prev.tm_mday * 86400
+                e = self.board(since, midnight, f"🏆 Monthly leaderboard · {time.strftime('%B %Y', prev)}")
+                if e:
+                    await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [e]}, url=self.board_url)
 
     async def _publish(self, p, res):
         if res.get('unknown'):

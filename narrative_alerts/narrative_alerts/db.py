@@ -26,6 +26,11 @@ class DB:
         CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
         ''')
 
+        for table, col in (('discord_posts', 'long_peak_usd REAL'), ('discord_posts', 'long_peak_t REAL')):   # best price within N days
+            try:
+                self.db.execute(f'ALTER TABLE {table} ADD COLUMN {col}')
+            except sqlite3.OperationalError:
+                pass
         for table in ('push_subs', 'tg_chats'):        # which client subscribed (NULL = the admin, or from before client keys)
             try:
                 self.db.execute(f'ALTER TABLE {table} ADD COLUMN client_id INTEGER')
@@ -110,6 +115,21 @@ class DB:
     def discord_calls(self, since, until):
         rows = self._q('SELECT kind, label, t, result FROM discord_posts WHERE t >= ? AND t < ? ORDER BY t', (since, until))
         return [{'kind': k, 'label': l, 't': t, 'result': json.loads(r) if r else None} for k, l, t, r in rows]
+
+    _BOARD = 'key, kind, label, t, mint, mc_usd, long_peak_usd, long_peak_t, result'
+
+    def discord_board(self, since, until):
+        """Calls made in [since, until) with their base market cap, best price seen since and 1-hour result."""
+        rows = self._q(f'SELECT {self._BOARD} FROM discord_posts WHERE t >= ? AND t < ? ORDER BY t', (since, until))
+        out = [dict(zip(self._BOARD.split(', '), r)) for r in rows]
+        for r in out: r['result'] = json.loads(r['result']) if r['result'] else None
+        return out
+
+    def discord_set_base(self, key, mc_usd):
+        self._q('UPDATE discord_posts SET mc_usd = ? WHERE key = ?', (mc_usd, key))
+
+    def discord_long_peak(self, key, peak_usd, t):
+        self._q('UPDATE discord_posts SET long_peak_usd = ?, long_peak_t = ? WHERE key = ?', (peak_usd, t, key))
 
     def eval_by_id(self, eval_id):
         r = self._q('SELECT * FROM evals WHERE id = ?', (eval_id,))

@@ -94,6 +94,28 @@ class DiscordTest(unittest.TestCase):
             self.assertIn(part, txt)
         self.assertIn('DM for access', recaps[1][1]['embeds'][0]['description'])
 
+    def test_tracking_and_weekly_leaderboard(self):
+        BOARD = 'https://discord.com/api/webhooks/789/board'
+        d = Discord(cfg(discord_webhook_url=HOOK, discord_leaderboard_webhook_url=BOARD, discord_recap_hour_utc=13), self.db, self.client)
+        monday = 1797811200.0                       # Monday 2026-12-21 00:00 UTC
+        self.assertEqual(time.gmtime(monday).tm_wday, 0)
+        rows = [rated(self.db, monday - 3 * 86400 + k * 3600, f'M{k}', f'T{k}') for k in range(3)]   # $5k calls last Friday
+        for r in rows: asyncio.run(d.call(r))
+        for r, pk in zip(rows, (1.3, 2.2, 1.1)):
+            self.db.set_outcome(r['id'], {'mc_at_rating_sol': 100, 'peak_mc_1h_sol': 100 * pk, 'mc_now_sol': 90, 'peak_x': pk, 'now_x': 0.9,
+                                          'trough_x': 0.5, 'minutes': 60, 'final': True})
+        mk = FakeMarket(); mk.mk = {'M0': {'mc_usd': 400_000}, 'M1': {'mc_usd': 3_000}}    # T0 ran to 80x two days later
+        asyncio.run(d.results(monday - 2 * 86400, mk))
+        mk.mk = {'M0': {'mc_usd': 90_000}}                                                      # fell back: the best is kept
+        d._track_t = 0; asyncio.run(d.results(monday - 86400, mk))
+        asyncio.run(d.results(monday + 13 * 3600 + 1)); asyncio.run(d.results(monday + 13 * 3600 + 61))
+        lb = [b for _, u, b in self.fake.reqs if u == BOARD]
+        self.assertEqual(len(lb), 1)                                                            # once per week
+        txt = lb[0]['embeds'][0]['description']; self.assertIn('Weekly leaderboard', lb[0]['embeds'][0]['title'])
+        self.assertTrue(txt.startswith('🥇 [$T0](https://dexscreener.com/solana/M0) **80.0x**'), txt)
+        self.assertIn('🥈 [$T1]', txt); self.assertIn('**2.2x**', txt); self.assertIn('narrative call at $5.0k', txt)
+        self.assertIn('Calls: **3** · reached 2x or more: **2**', txt); self.assertIn('Down: **3**', txt)
+
     def test_off_without_webhook(self):
         d = Discord(cfg(), self.db, self.client); self.assertFalse(d.enabled)
         self.assertIsNone(asyncio.run(d.call(rated(self.db, time.time())))); self.assertEqual(self.fake.reqs, [])

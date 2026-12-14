@@ -201,6 +201,11 @@ at `DISCORD_FREE_MIN_X` (default 2x) or more within the hour, with the time they
 get a daily recap at `DISCORD_RECAP_HOUR_UTC` (default 13 UTC) counting every call of 24 hours: how many, up / down after an hour,
 how many reached 2x, the best one and the median.
 
+With `DISCORD_LEADERBOARD_WEBHOOK_URL` a leaderboard channel gets, at the recap hour, the top 10 calls of the past week every
+Monday and of the past month on the 1st. Calls are ranked by their best market cap within `DISCORD_TRACK_DAYS` (default 7) of the
+call: the bot checks every call of that period on DexScreener every 5 minutes and keeps the best (snapshots, so short spikes can be
+missed; the best is never inflated). The post also counts every call: how many, how many reached 2x, the median, up / down after an hour.
+
 ### Client access keys
 
 With `ADMIN_TOKEN` set, the admin key opens a **Clients** page in the web app: create a key per client with a number of days,
