@@ -8,8 +8,9 @@ log = logging.getLogger('runners')
 
 
 class RunnerBoard:
-    def __init__(self, cfg, db, market):
-        self.cfg, self.db, self.market = cfg, db, market
+    def __init__(self, cfg, db, market, notifier=None):
+        self.cfg, self.db, self.market, self.notifier = cfg, db, market, notifier
+        self.started = False        # first update after a start: tokens already on the board are recorded, not alerted
         self.members: dict[str, dict] = {}      # mint -> {'joined': t, 'peak_x': x}
         self.items: list[dict] = []
         self.updated_t = 0.0
@@ -54,8 +55,25 @@ class RunnerBoard:
                           'x': round(x, 2), 'peak_x': round(members[m]['peak_x'], 2), 'change_pct': mk.get('change_pct') or {},
                           'on_curve': mk.get('on_curve'), 'dex': mk.get('dex'), 'volume_h24_usd': mk.get('volume_h24_usd'),
                           'liquidity_usd': mk.get('liquidity_usd'), 'txns_h1': mk.get('txns_h1'), 'on_board_s': round(now - members[m]['joined'])})
+        new = [i for i in items if i['mint'] not in self.members]
         self.members, self.items, self.updated_t = members, items, now
+        await self._alerts(new, now)
+        self.started = True
         return items
+
+    async def _alerts(self, new, now):
+        """One alert per token, ever: when it first joins the board, if it passed safety and has enough liquidity to exit."""
+        cfg = self.cfg
+        for i in new:
+            ok = (cfg.runners_alerts and self.started and self.notifier is not None and i['safe']
+                  and (i.get('liquidity_usd') or 0) >= cfg.runners_alert_min_liq_usd)
+            if not self.db.add_runner_alert(i, now, ok) or not ok:
+                continue
+            try:
+                await self.notifier.runner_alert(i)
+                log.info('still climbing alert: %s $%s %.1fx', i['mint'], i.get('symbol'), i['x'])
+            except Exception:
+                log.exception('still climbing alert failed for %s', i['mint'])
 
     def state(self) -> dict:
         c = self.cfg

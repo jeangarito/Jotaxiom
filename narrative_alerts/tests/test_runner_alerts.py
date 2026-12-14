@@ -1,0 +1,49 @@
+"""'Still climbing' alerts: once per token when it joins, only safe tokens with liquidity, never for tokens already on the board at start."""
+import asyncio, os, tempfile, time, unittest
+from tests.helpers import cfg
+from tests.test_runners import FakeMarket, rate
+from narrative_alerts.db import DB
+from narrative_alerts.notify import runner_text
+from narrative_alerts.runners import RunnerBoard
+
+
+class FakeNotifier:
+    def __init__(self): self.sent = []
+    async def runner_alert(self, i): self.sent.append(i['mint']); return {}
+
+
+class RunnerAlertTest(unittest.TestCase):
+    def test_alert_once(self):
+        now = time.time(); db = DB(os.path.join(tempfile.mkdtemp(), 'r.sqlite')); mk = FakeMarket(); n = FakeNotifier()
+        c = cfg(runners_hours=24, runners_enter_x=2, runners_stay_x=1.5, runners_max_drawdown=0.4, runners_max=20)
+        for m in ('OLD', 'NEW', 'THIN', 'BAD'):
+            rate(db, m, m, now - 3000, 100)                 # $5k when rated
+        db.add_eval({'mint': 'BAD', 'evaluated_t': now - 2900, 'status': 'rated', 'tier': 'low', 'safety_passed': False, 'sol_usd': 50.0,
+                     'data': {'safety': {'metrics': {'mc_sol': 100}}}})
+        up = lambda mc, liq=20_000: {'mc_usd': mc, 'change_pct': {'m5': 2, 'h1': 60}, 'liquidity_usd': liq, 'dex': 'pumpswap'}
+        b = RunnerBoard(c, db, mk, n)
+        mk.mk = {'OLD': up(20_000)}
+        asyncio.run(b.update(now)); self.assertEqual(n.sent, [])            # already on the board when the app started
+        mk.mk.update(NEW=up(15_000), THIN=up(15_000, 900), BAD=up(15_000))
+        asyncio.run(b.update(now + 60)); self.assertEqual(n.sent, ['NEW'])   # THIN: no liquidity, BAD: failed safety
+        mk.mk.pop('NEW'); asyncio.run(b.update(now + 120))
+        mk.mk['NEW'] = {'mc_usd': 6_000, 'change_pct': {'h1': -50}}; asyncio.run(b.update(now + 180))
+        self.assertNotIn('NEW', b.members)
+        mk.mk['NEW'] = up(30_000); asyncio.run(b.update(now + 240)); self.assertIn('NEW', b.members)
+        self.assertEqual(n.sent, ['NEW'])                                     # rejoining does not alert again
+        b2 = RunnerBoard(c, db, mk, n); b2.started = True; asyncio.run(b2.update(now + 300))
+        self.assertEqual(n.sent, ['NEW'])                                     # nor after a restart
+        self.assertEqual({r['mint']: r['sent'] for r in db.runner_alerts(0)}, {'OLD': False, 'NEW': True, 'THIN': False, 'BAD': False})
+
+    def test_text(self):
+        i = {'mint': 'M1', 'symbol': 'WEIGHTS', 'name': 'weights.sol', 'x': 2.4, 'mc_at_rating_usd': 2800, 'mc_usd': 6720, 'tier': 'very_bad',
+             'change_pct': {'h1': 117, 'm5': 2}, 'dex': 'pumpswap', 'liquidity_usd': 38800, 'rated_t': 1000, 'alert_t': 1000 + 5 * 3600, 'safe': True}
+        t = runner_text(i, 'https://pump.fun/coin/M1', 'jotax5')
+        for s in ('STILL CLIMBING', '$WEIGHTS', '<b>2.4x</b> since the bot rated it 5.0 h ago', '$2.8k → $6.7k MC', '+117% 1h',
+                  'Very bad narrative', 'See on pump', 'jotax5'):
+            self.assertIn(s, t)
+        self.assertNotIn('jotax5', runner_text({**i, 'launchpad': 'stonk'}, 'u', 'jotax5'))
+
+
+if __name__ == '__main__':
+    unittest.main()

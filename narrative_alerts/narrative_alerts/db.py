@@ -19,6 +19,7 @@ class DB:
         CREATE TABLE IF NOT EXISTS hot_calls (id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT UNIQUE, symbol TEXT, name TEXT,
             entered_t REAL, mc_sol REAL, sol_usd REAL, safe INTEGER, tier TEXT, data TEXT, outcome TEXT);
         CREATE INDEX IF NOT EXISTS hot_calls_t ON hot_calls(entered_t);
+        CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
         ''')
 
     def _q(self, sql, args=()):
@@ -56,6 +57,17 @@ class DB:
                                                row.get('sol_usd'), int(bool(row.get('safe'))), row.get('tier'),
                                                json.dumps(row.get('data') or {}, ensure_ascii=False)))
             return cur.rowcount > 0
+
+    # 'Still climbing' alerts: one row per token, the first time it joined (sent = 0 when it was only recorded, not alerted)
+    def add_runner_alert(self, item: dict, t: float, sent: bool) -> bool:
+        with self.lock:
+            cur = self.db.execute('INSERT OR IGNORE INTO runner_alerts (mint, t, x, mc_usd, sent, data) VALUES (?,?,?,?,?,?)',
+                                  (item['mint'], t, item.get('x'), item.get('mc_usd'), int(sent), json.dumps(item, ensure_ascii=False)))
+            return cur.rowcount > 0
+
+    def runner_alerts(self, since):
+        return [{'mint': r[0], 't': r[1], 'x': r[2], 'mc_usd': r[3], 'sent': bool(r[4])}
+                for r in self._q('SELECT mint, t, x, mc_usd, sent FROM runner_alerts WHERE t > ? ORDER BY t', (since,))]
 
     def open_hot_calls(self, since):
         rows = self._q('''SELECT id, mint, entered_t, mc_sol, outcome FROM hot_calls WHERE entered_t > ?

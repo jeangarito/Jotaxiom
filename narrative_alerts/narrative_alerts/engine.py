@@ -41,7 +41,7 @@ class Engine:
         self.busy: set[str] = set()
         self.adopt_tried: dict[str, float] = {}    # orphan mint -> last on-chain lookup
         self.hot = HotBoard(cfg, store, db)
-        self.runners = RunnerBoard(cfg, db, market) if market else None
+        self.runners = RunnerBoard(cfg, db, market, notifier) if market else None
         self.sem = asyncio.Semaphore(4)
 
     # ---------- helpers ----------

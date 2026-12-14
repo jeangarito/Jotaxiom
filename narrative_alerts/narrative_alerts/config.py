@@ -63,6 +63,9 @@ class Config:
     runners_stay_x: float = field(default_factory=lambda: _f('RUNNERS_STAY_X', 1.5))
     runners_max_drawdown: float = field(default_factory=lambda: _f('RUNNERS_MAX_DRAWDOWN_PCT', 40) / 100)
     runners_max: int = field(default_factory=lambda: _i('RUNNERS_MAX', 20))
+    # alert (push + Telegram) once per token when it joins 'Still climbing'; only tokens that passed safety, with enough liquidity
+    runners_alerts: bool = field(default_factory=lambda: _b('RUNNERS_ALERTS', True))
+    runners_alert_min_liq_usd: float = field(default_factory=lambda: _f('RUNNERS_ALERT_MIN_LIQUIDITY_USD', 5000))
     skip_copies: bool = field(default_factory=lambda: _s('SKIP_COPIES', 'true').lower() in ('1', 'true', 'yes'))
     scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
 

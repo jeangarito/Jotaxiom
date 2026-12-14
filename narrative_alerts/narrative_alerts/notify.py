@@ -41,6 +41,28 @@ def alert_text(ev: dict, pump_url: str | None = None, ref_code: str = '') -> str
     return '\n'.join(l for l in lines if l)
 
 
+def runner_text(i: dict, link: str, ref_code: str = '') -> str:
+    """Telegram message for a token that joined 'Still climbing' (HTML)."""
+    from .tiers import INFO as T
+    e = html.escape; ch = i.get('change_pct') or {}
+    hours = (i.get('alert_t') or 0) - (i.get('rated_t') or 0)
+    tier = T.get(i.get('tier') or '', {}).get('label')
+    lines = [f"📈 <b>STILL CLIMBING</b> · <b>${e(i.get('symbol') or '')}</b> — {e(i.get('name') or '')}",
+             f"<b>{i['x']}x</b> since the bot rated it{f' {hours / 3600:.1f} h ago' if hours > 0 else ''} "
+             f"(${fmt(i.get('mc_at_rating_usd'))} → ${fmt(i.get('mc_usd'))} MC)",
+             ' · '.join(p for p in (f"{ch['h1']:+.0f}% 1h" if ch.get('h1') is not None else '', f"{ch['m5']:+.0f}% 5m" if ch.get('m5') is not None else '',
+                                   'on the curve' if i.get('on_curve') else f"on {e(i.get('dex') or 'a DEX')}",
+                                   f"${fmt(i.get('liquidity_usd'))} liquidity" if i.get('liquidity_usd') else '') if p),
+             (f'Rated: {e(tier)} narrative · ' if tier else '') + '✅ passed the safety checks when rated',
+             f"<i>Already up {i['x']}x: late entries can fall fast. Facts, not advice.</i>",
+             f"<code>{i['mint']}</code>",
+             f'<a href="{e(link)}"><b>See on {"Stonk" if i.get("launchpad") == "stonk" else "pump"}</b></a> · '
+             f'<a href="https://dexscreener.com/solana/{i["mint"]}">DexScreener</a>']
+    if ref_code and i.get('launchpad') != 'stonk':
+        lines.append(f'<i>New to pump? Enter code {e(ref_code)} in the pump app before your first buy (my referral: I may get a reward).</i>')
+    return '\n'.join(l for l in lines if l)
+
+
 def mc_text(mc_sol, sol_usd):
     """Market cap in dollars ("$10.2k MC" style); in SOL only if the SOL price is unknown."""
     if mc_sol is None:
@@ -104,6 +126,20 @@ class Notifier:
             else:
                 log.warning('web push %s', res)
         return sent
+
+    async def runner_alert(self, i: dict):
+        """A rated token joined 'Still climbing': to every Web Push subscription and Telegram chat, whatever their tier setting."""
+        import time as _t
+        i = {**i, 'alert_t': _t.time()}; link = self.cfg.pump_url(i['mint'], i.get('launchpad'))
+        payload = {'title': f"📈 Still climbing · ${i.get('symbol') or ''} {i['x']}x since rated",
+                   'body': f"${fmt(i.get('mc_at_rating_usd'))} → ${fmt(i.get('mc_usd'))} MC" + (f" · {i['change_pct']['h1']:+.0f}% 1h" if (i.get('change_pct') or {}).get('h1') is not None else ''),
+                   'tier': i.get('tier') or 'regular', 'color': '#22c55e', 'url': f"/#/token/{i['mint']}", 'tag': 'climb-' + i['mint'], 'pump_url': link}
+        pushed = await self.push(payload)
+        text = runner_text(i, link, self.cfg.pump_ref_code); tg = 0
+        for chat_id, _min_tier in self.db.chats():
+            if await self.telegram(chat_id, text):
+                tg += 1
+        return {'push': pushed, 'telegram': tg}
 
     async def alert(self, ev: dict):
         t = INFO[ev['tier']]; n = (ev['data'].get('narrative') or {}); m = (ev['data'].get('safety') or {}).get('metrics') or {}
