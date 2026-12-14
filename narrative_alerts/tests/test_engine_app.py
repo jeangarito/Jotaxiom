@@ -96,6 +96,15 @@ class JudgeTest(unittest.TestCase):
         captured.clear(); asyncio.run(NarrativeJudge('claude-haiku-5-5', client=Client()).judge({}, []))
         self.assertNotIn('fallbacks', captured)
 
+    def test_unreadable_reply_is_a_failed_read(self):
+        class Msgs:
+            async def parse(self, **kw): raise ValueError('Invalid JSON: EOF while parsing a string')
+
+        class Client:
+            messages = Msgs()
+
+        self.assertIsNone(asyncio.run(NarrativeJudge('claude-haiku-5-5', client=Client()).judge({}, [])))
+
 
 class AppTest(unittest.TestCase):
     def test_api(self):

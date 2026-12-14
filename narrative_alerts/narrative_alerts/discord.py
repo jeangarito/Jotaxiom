@@ -187,11 +187,13 @@ class Discord:
         until = now - now % 86400 + self.cfg.discord_recap_hour_utc * 3600 - 3600     # calls of the last hour still wait for their result
         embed = self.recap(until - 86400, until)
         if not embed:
-            return
-        await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [embed]})
+            log.info('discord daily recap %s: no calls in the window, nothing posted', day); return
+        paid = await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [embed]}) is not None
+        free = None
         if self.free_url:
-            free = {**embed, 'description': embed['description'] + (f"\n{self.cfg.discord_free_note}" if self.cfg.discord_free_note else '')}
-            await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [free]}, url=self.free_url)
+            fe = {**embed, 'description': embed['description'] + (f"\n{self.cfg.discord_free_note}" if self.cfg.discord_free_note else '')}
+            free = await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [fe]}, url=self.free_url) is not None
+        log.info('discord daily recap %s: paid %s, free %s', day, 'ok' if paid else 'FAILED', 'n/a' if free is None else 'ok' if free else 'FAILED')
 
     # ---------- best price within DISCORD_TRACK_DAYS, and the leaderboard ----------
     async def track(self, now, market):
@@ -262,8 +264,7 @@ class Discord:
                 since = midnight - 7 * 86400
                 e = self.board(since, midnight, f"🏆 Weekly leaderboard · {time.strftime('%b %d', time.gmtime(since))} – "
                                                 f"{time.strftime('%b %d', time.gmtime(midnight - 1))}")
-                if e:
-                    await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [e]}, url=self.board_url)
+                await self._board_post(e, 'weekly ' + week)
         if g.tm_mday == 1:
             month = time.strftime('%Y-%m', g)
             if self.db.get('discord_lb_month') != month:
@@ -271,8 +272,13 @@ class Discord:
                 prev = time.gmtime(midnight - 86400)
                 since = midnight - prev.tm_mday * 86400
                 e = self.board(since, midnight, f"🏆 Monthly leaderboard · {time.strftime('%B %Y', prev)}")
-                if e:
-                    await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [e]}, url=self.board_url)
+                await self._board_post(e, 'monthly ' + month)
+
+    async def _board_post(self, e, label):
+        if not e:
+            log.info('discord %s leaderboard: no calls in the period, nothing posted', label); return
+        ok = await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [e]}, url=self.board_url) is not None
+        log.info('discord %s leaderboard: %s', label, 'ok' if ok else 'FAILED')
 
     async def _publish(self, p, res):
         if res.get('unknown'):

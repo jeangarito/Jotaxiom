@@ -164,6 +164,8 @@ class NarrativeJudge:
             log.error('Claude API error %s', e.status_code); return None
         except anthropic.APIConnectionError:
             log.error('Claude connection error'); return None
+        except Exception as e:      # e.g. a reply cut short: its JSON does not parse
+            log.warning('Claude reply could not be read (%s); counted as a failed read', type(e).__name__); return None
         try:
             self.last_cost = call_cost(getattr(resp, 'model', None) or self.model, getattr(resp, 'usage', None))
         except Exception:

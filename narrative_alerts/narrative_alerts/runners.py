@@ -12,6 +12,7 @@ class RunnerBoard:
     def __init__(self, cfg, db, market, notifier=None, recheck=None):
         self.cfg, self.db, self.market, self.notifier = cfg, db, market, notifier
         self.recheck = recheck      # mint -> safety now (engine.recheck), or None
+        self.held: dict[str, str] = {}   # mint -> reasons last logged
         self.started = False        # first update after a start: tokens already on the board are recorded, not alerted
         self.members: dict[str, dict] = {}      # mint -> {'joined': t, 'peak_x': x}
         self.items: list[dict] = []
@@ -106,7 +107,11 @@ class RunnerBoard:
                'safety_warnings': [w['code'] for w in s['warnings']]}
         if not s['passed'] or bots:
             why = [f['code'] for f in s['fails']] + bots
-            log.info('still climbing alert held for %s $%s: %s', i['mint'], i.get('symbol'), ', '.join(why))
+            if self.held.get(i['mint']) != ', '.join(why):
+                self.held[i['mint']] = ', '.join(why)
+                log.info('still climbing alert held for %s $%s: %s', i['mint'], i.get('symbol'), ', '.join(why))
+            if len(self.held) > 2000:
+                self.held.clear()
             out['safe'] = False
         return out
 
