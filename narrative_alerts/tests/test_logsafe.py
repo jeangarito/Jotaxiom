@@ -12,7 +12,7 @@ class LogSafe(unittest.TestCase):
         self.assertEqual(mask('nothing secret here'), 'nothing secret here')
 
     def test_filter(self):
-        r = logging.LogRecord('httpx', logging.INFO, '', 0, 'GET %s', ('wss://x/?api-key=SECRET',), None)
+        r = logging.LogRecord('live', logging.INFO, '', 0, 'GET %s', ('wss://x/?api-key=SECRET',), None)
         Mask().filter(r); self.assertNotIn('SECRET', r.getMessage())
         for name in ('httpx', 'httpx2', 'httpcore.http11'):
             self.assertFalse(Mask().filter(logging.LogRecord(name, logging.INFO, '', 0, 'HTTP Request: POST x', None, None)))
