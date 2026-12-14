@@ -165,7 +165,8 @@ class Engine:
                 self.adopt_tried.pop(k, None)
 
     def _hot_flag(self, mint, safe):
-        """A token the Hot board marked unsafe keeps that as a warning: a later check that passes does not erase it."""
+        """Verdicts a later check cannot see again are kept as warnings: the Hot board's 'unsafe', and a creator dump seen
+        earlier (after a restart the launch trades are gone from memory)."""
         try:
             hc = self.db.hot_call(mint)
         except Exception:
@@ -173,6 +174,13 @@ class Engine:
         if hc and not hc['safe'] and not any(w['code'] == 'hot_board_unsafe' for w in safe['warnings']):
             codes = ', '.join(c.replace('_', ' ') for c in hc['fails'][:3]) or 'failed checks'
             safe['warnings'].append({'code': 'hot_board_unsafe', 'detail': f'the Hot board marked it unsafe earlier ({codes})'})
+        if not any(c['code'] == 'dev_dumped' for c in safe['fails'] + safe['warnings']):
+            try:        # seen at an earlier check: a re-check after a restart (launch no longer in memory) must not lose it
+                past = self.db.past_flag(mint, 'dev_dumped')
+            except Exception:
+                past = None
+            if past:
+                safe['warnings'].append({'code': 'dev_dumped', 'detail': past + ' (seen at an earlier check)'})
         return safe
 
     def recheck(self, mint, now=None):

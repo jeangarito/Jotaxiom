@@ -78,6 +78,15 @@ class Recheck(unittest.TestCase):
         w = [x for x in s['warnings'] if x['code'] == 'hot_board_unsafe']
         self.assertEqual(len(w), 1); self.assertIn('dev holds too much', w[0]['detail'])
 
+    def test_dev_dump_survives_restart(self):
+        now = time.time(); tr = organic_trades(now - 300)
+        self.db.add_eval({'mint': 'M', 'evaluated_t': now - 600, 'status': 'blocked', 'safety_passed': False,
+                          'data': {'safety': {'fails': [{'code': 'dev_dumped', 'detail': 'the creator bought 15% and sold 100%'}], 'warnings': []}}})
+        s = engine_for(self.db, tr, now).recheck('M', now - 40)
+        w = [x for x in s['warnings'] if x['code'] == 'dev_dumped']
+        self.assertEqual(len(w), 1); self.assertIn('earlier check', w[0]['detail'])
+        self.assertIsNone(self.db.past_flag('OTHER', 'dev_dumped'))
+
     def test_fresh_flag(self):
         now = time.time(); tr = organic_trades(now - 300)      # last trade ~62 s ago
         e = engine_for(self.db, tr, now)

@@ -179,6 +179,15 @@ class DB:
         a = self._q('SELECT tier FROM evals WHERE mint = ? AND alerted = 1', (mint,))
         return r[0], r[1], [x[0] for x in a]
 
+    def past_flag(self, mint, code):
+        """The detail of the latest earlier eval of this mint that had `code` as a fail or a warning, or None."""
+        for (data,) in self._q('SELECT data FROM evals WHERE mint = ? ORDER BY id DESC LIMIT 20', (mint,)):
+            s = (json.loads(data or '{}') or {}).get('safety') or {}
+            for x in (s.get('fails') or []) + (s.get('warnings') or []):
+                if x.get('code') == code:
+                    return x.get('detail') or code
+        return None
+
     @staticmethod
     def _row(r):
         keys = ('id', 'mint', 'symbol', 'name', 'created_t', 'evaluated_t', 'status', 'tier', 'score', 'story_score',
