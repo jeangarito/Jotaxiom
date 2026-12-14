@@ -22,11 +22,23 @@ def parse_dexscreener(pairs, mint):
     p = max(mine, key=lambda p: float((p.get('liquidity') or {}).get('usd') or 0))
     num = lambda v: float(v) if v not in (None, '') else None
     dex = p.get('dexId') or ''
+    mc, price_usd, price_native = num(p.get('marketCap') or p.get('fdv')), num(p.get('priceUsd')), num(p.get('priceNative'))
+    liq = p.get('liquidity') or {}; liq_usd = num(liq.get('usd'))
+    base, quote = num(liq.get('base')), num(liq.get('quote'))
+    suspect = False
+    if dex == 'pumpswap' and base and quote and price_native and price_usd:      # constant-product pool: reserves = price
+        # the pool's own reserves give its real price; a last trade far from it (a rug that left the pool full of tokens,
+        # a manipulated trade) inflates price, market cap and liquidity on DexScreener: use the reserves instead
+        implied = quote / base; ratio = implied / price_native
+        if ratio < 1 / 3 or ratio > 3:
+            suspect = True; quote_usd = price_usd / price_native
+            price_native, price_usd = implied, implied * quote_usd
+            mc = mc * ratio if mc else None; liq_usd = 2 * quote * quote_usd
     ch, tx = p.get('priceChange') or {}, (p.get('txns') or {}).get('h1') or {}
-    return {'source': 'dexscreener', 'mc_usd': num(p.get('marketCap') or p.get('fdv')), 'price_usd': num(p.get('priceUsd')),
-            'price_sol': num(p.get('priceNative')), 'dex': dex, 'on_curve': dex == 'pumpfun',
-            'change_pct': {k: ch.get(k) for k in ('m5', 'h1', 'h6', 'h24') if ch.get(k) is not None},
-            'volume_h24_usd': num((p.get('volume') or {}).get('h24')), 'liquidity_usd': num((p.get('liquidity') or {}).get('usd')),
+    return {'source': 'dexscreener', 'mc_usd': mc, 'price_usd': price_usd,
+            'price_sol': price_native, 'dex': dex, 'price_from_reserves': suspect, 'on_curve': dex == 'pumpfun',
+            'change_pct': {} if suspect else {k: ch.get(k) for k in ('m5', 'h1', 'h6', 'h24') if ch.get(k) is not None},
+            'volume_h24_usd': num((p.get('volume') or {}).get('h24')), 'liquidity_usd': liq_usd,
             'txns_h1': (tx.get('buys') or 0) + (tx.get('sells') or 0),
             'name': (p.get('baseToken') or {}).get('name'), 'symbol': (p.get('baseToken') or {}).get('symbol'),
             'pair_url': p.get('url'), 'pair_created_t': (p.get('pairCreatedAt') or 0) / 1000 or None, 't': time.time()}

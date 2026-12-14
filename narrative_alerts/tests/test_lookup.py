@@ -21,6 +21,18 @@ class FakeMarket:
 
 
 class MarketTest(unittest.TestCase):
+    def test_price_from_reserves_after_a_rug(self):
+        """XTC on Dec 14: the PumpSwap pool held 69% of the supply and 9.5 SOL, but DexScreener showed the last trade's price
+        ($996k MC, $695k 'liquidity', +53,071% 1h). The reserves give the real price."""
+        xtc = {'pairs': [{'baseToken': {'address': 'X', 'symbol': 'XTC'}, 'dexId': 'pumpswap', 'marketCap': 998260, 'priceUsd': '0.001004',
+                          'priceNative': '0.000007241', 'priceChange': {'h1': 53071}, 'txns': {'h1': {'buys': 149, 'sells': 6}},
+                          'liquidity': {'usd': 695043, 'base': 691376975, 'quote': 9.4734}}]}
+        t = parse_dexscreener(xtc, 'X')
+        self.assertTrue(t['price_from_reserves']); self.assertLess(t['mc_usd'], 5000); self.assertLess(t['liquidity_usd'], 5000)
+        self.assertEqual(t['change_pct'], {})
+        ok = {'pairs': [{**xtc['pairs'][0], 'priceNative': '0.0000000137'}]}       # last trade in line with the reserves
+        self.assertFalse(parse_dexscreener(ok, 'X')['price_from_reserves'])
+
     def test_parse_dexscreener(self):
         p = parse_dexscreener(DEX, M)
         self.assertEqual((p['mc_usd'], p['dex'], p['on_curve'], p['txns_h1'], p['symbol']), (31681.0, 'pumpswap', False, 2057, 'PUNCH'))
