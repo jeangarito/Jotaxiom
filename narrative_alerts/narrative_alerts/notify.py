@@ -107,6 +107,12 @@ class Notifier:
                                   json={'chat_id': chat_id, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': not preview})
             if r.status_code == 403:      # the user blocked the bot
                 self.db.del_chat(stored)
+            elif r.status_code != 200:
+                try:
+                    desc = (r.json() or {}).get('description') or ''
+                except ValueError:
+                    desc = ''
+                log.warning('telegram sendMessage (%s): HTTP %s %s', 'client bot' if stored.startswith(CLIENT) else 'main bot', r.status_code, desc[:120])
             return r.status_code == 200
         except httpx.HTTPError as e:
             log.warning('telegram error: %s', type(e).__name__); return False
@@ -245,7 +251,7 @@ async def remind_expiring(cfg, db, notifier, now: float, days: float = 3):
 async def _poll(cfg, db, notifier, client, feed_fn, token, offset_key, prefix, client_bot):
     """Long-polls one bot. Only one program may poll a bot token: a 409 means another program polls this one."""
     base = f'https://api.telegram.org/bot{token}'
-    offset = int(db.get(offset_key, '0') or 0); last_remind = 0.0
+    offset = int(db.get(offset_key, '0') or 0); last_remind = 0.0; polled = False
     while True:
         try:
             if client_bot and time.time() - last_remind > 3600:
@@ -253,6 +259,16 @@ async def _poll(cfg, db, notifier, client, feed_fn, token, offset_key, prefix, c
             r = await client.get(f'{base}/getUpdates', params={'offset': offset, 'timeout': 25}, timeout=35.0)
             if r.status_code == 409:
                 log.error('another program is polling this Telegram bot (409); commands paused 60 s'); await asyncio.sleep(60); continue
+            if r.status_code != 200:     # e.g. 401: the token in .env is wrong or was revoked
+                desc = ''
+                try:
+                    desc = (r.json() or {}).get('description') or ''
+                except ValueError:
+                    pass
+                log.error('telegram %s getUpdates: HTTP %s %s; retry in 30 s', 'client bot' if client_bot else 'main bot', r.status_code, desc[:120])
+                await asyncio.sleep(30); continue
+            if not polled:
+                polled = True; log.info('telegram %s: polling ok', 'client bot' if client_bot else 'main bot')
             for u in (r.json().get('result') or []):
                 offset = u['update_id'] + 1; db.put(offset_key, offset)
                 msg = u.get('message') or {}
