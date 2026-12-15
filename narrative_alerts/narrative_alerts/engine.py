@@ -395,10 +395,15 @@ class Engine:
             log.exception('quote prices failed')
 
     async def _adopt_guarded(self, now):
+        if getattr(self, '_adopting', False):       # a backfill can take a minute: never two at once (public RPC rate limits)
+            return
+        self._adopting = True
         try:
             await self.adopt_orphans(now)
         except Exception:
             log.exception('adopting missed launches failed')
+        finally:
+            self._adopting = False
 
     async def _guarded(self, mint):
         async with self.sem:
