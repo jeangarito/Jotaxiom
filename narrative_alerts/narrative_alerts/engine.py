@@ -40,6 +40,7 @@ class Engine:
         self._load_x_posts()
         self.busy: set[str] = set()
         self.adopt_tried: dict[str, float] = {}    # orphan mint -> last on-chain lookup
+        self.backfilled = 0                         # launches recovered from the chain since start
         self.hot = HotBoard(cfg, store, db)
         self.runners = RunnerBoard(cfg, db, market, notifier, recheck=self.recheck) if market else None
         self.sem = asyncio.Semaphore(4)
@@ -145,10 +146,18 @@ class Engine:
         cfg = self.cfg
         for first_t, m, creator, launchpad in self.orphans(now):
             self.adopt_tried[m] = now
+            t0 = exact = None
+            if cfg.backfill and not launchpad:        # pump.fun coin: try to read the missed launch from the chain first
+                txs, t0, exact = await onchain.launch_backfill(self.c, cfg.rpc_url, cfg.backfill_rpc_url, m, first_t,
+                                                               max_txs=cfg.backfill_max_txs)
+                if txs and self._replay(m, txs):
+                    self.backfilled += 1
+                    log.info('launch of %s recovered from the chain (%d transactions before the feed saw it)', m, len(txs)); continue
             meta = await onchain.token_metadata(self.c, cfg.rpc_url, m)
             if not meta:
                 log.info('orphan %s: no on-chain metadata (older token standard); skipped', m); continue
-            t0, exact = await onchain.first_seen_time(self.c, cfg.rpc_url, m)
+            if t0 is None:
+                t0, exact = await onchain.first_seen_time(self.c, cfg.rpc_url, m)
             created = min(x for x in (t0, first_t) if x)
             if now - created > cfg.max_age_s:
                 log.info('orphan %s $%s: launched %.0f min ago, past the window', m, meta['symbol'], (now - created) / 60); continue
@@ -163,6 +172,22 @@ class Engine:
         if len(self.adopt_tried) > 5000:
             for k in [k for k, t in self.adopt_tried.items() if t < now - 3600]:
                 self.adopt_tried.pop(k, None)
+
+    def _replay(self, mint, txs) -> bool:
+        """Feed the recovered transactions to the live store as if the feed had seen them. True when the launch (CreateEvent)
+        was among them: the token then counts as seen live, with its real creator, first buyers and launch trades."""
+        for tx in txs:
+            self.store.on_notification(onchain.as_notification(tx), t_recv=tx['t'])
+        with self.store.lock:
+            L = self.store.trades.get(mint)
+            if L:
+                L.sort(key=lambda y: (y.get('slot') or 0, y['t']))      # the recovered trades go before the ones seen live
+            ok = mint in self.store.created
+            if ok:
+                for name in ('orphan_creator', 'orphan_launchpad'):
+                    (getattr(self.store, name, None) or {}).pop(mint, None)
+                getattr(self.store, 'orphan_mayhem', set()).discard(mint)
+        return ok
 
     def _hot_flag(self, mint, safe):
         """Verdicts a later check cannot see again are kept as warnings: the Hot board's 'unsafe', and a creator dump seen

@@ -57,7 +57,7 @@ class AdoptTest(unittest.TestCase):
         now = time.time()
         store = FakeStore({}, {'ORPH': organic_trades(now - 100), 'OLD': organic_trades(now - 200, creator='D2')}, {})
         store.orphan_creator = {'ORPH': 'DEVX'}
-        e = Engine(cfg(min_trades=40, min_unique_buyers=20, min_mc_sol=1), store, DB(os.path.join(tempfile.mkdtemp(), 'a.sqlite')),
+        e = Engine(cfg(min_trades=40, min_unique_buyers=20, min_mc_sol=1, backfill=False), store, DB(os.path.join(tempfile.mkdtemp(), 'a.sqlite')),
                    None, None, None, None)
         async def meta(c, u, m): return {'name': 'Heartbeat', 'symbol': 'BEAT', 'uri': 'https://x/m.json'}
         async def first(c, u, m): return (now - 300, True) if m == 'ORPH' else (now - 7200, True)
@@ -70,6 +70,76 @@ class AdoptTest(unittest.TestCase):
         self.assertEqual(store.created.get('ORPH'), now - 300); self.assertNotIn('OLD', store.created)
         self.assertEqual((store.meta['ORPH']['creator'], store.meta['ORPH']['adopted']), ('DEVX', True))
         self.assertEqual(e.orphans(now), [])        # not looked up again for 10 minutes
+
+
+K = lambda c: bytes([c]) * 32
+MINT_B, CURVE_B, DEV_B = K(1), K(2), K(3)
+_s = lambda x: struct.pack('<I', len(x.encode())) + x.encode()
+
+
+def _create():
+    from launch_risk.events import D_CREATE
+    return D_CREATE + _s('Fly Coin') + _s('FLY') + _s('ipfs://x') + MINT_B + CURVE_B + DEV_B + DEV_B
+
+
+def _trade(user, buy, sol, tok, vs, vt, rs):
+    from launch_risk.events import D_TRADE
+    return D_TRADE + MINT_B + struct.pack('<QQ', int(sol * 1e9), int(tok * 1e6)) + bytes([1 if buy else 0]) + user + struct.pack('<q', 0) + \
+        struct.pack('<QQQQ', int(vs * 1e9), int(vt * 1e6), int(rs * 1e9), int((vt - 279_900_000) * 1e6))
+
+
+def _logs(*evs):
+    import base64
+    return ['Program log: x'] + ['Program data: ' + base64.b64encode(e).decode() for e in evs]
+
+
+class SigTxRPC:
+    """getSignaturesForAddress -> sigs (newest first); getTransaction -> txs[signature]."""
+    def __init__(self, sigs, txs): self.sigs, self.txs, self.calls = sigs, txs, []
+
+    async def post(self, url, json=None, timeout=None):
+        m = json['method']; self.calls.append(m)
+        res = self.sigs if m == 'getSignaturesForAddress' else self.txs.get(json['params'][0])
+        class R:
+            status_code = 200
+            def json(self_inner): return {'result': res}
+        return R()
+
+
+class BackfillTest(unittest.TestCase):
+    def test_launch_recovered_from_the_chain(self):
+        """The websocket dropped for 3 s at launch: the CreateEvent and the creator's 28.5% buy are read back from the chain,
+        so the coin is treated as seen live (real creator, launch checks) instead of 'launch not seen'."""
+        from launch_risk.live import LiveStore
+        mint, dev = b58(MINT_B), b58(DEV_B)
+        t0 = time.time() - 120; store = LiveStore()
+        for i in range(60):            # what the feed saw after the drop
+            w = K(100 + i)
+            store.on_notification({'method': 'logsNotification', 'params': {'context': {'slot': 20 + i}, 'result': {'context': {'slot': 20 + i},
+                'value': {'signature': f'live{i}', 'err': None, 'logs': _logs(_trade(w, 1, 0.3, 9e6, 40 + i * 0.3, 0.8e9 - i * 1e6, 10 + i * 0.3))}}}},
+                t0 + 4 + i)
+        self.assertNotIn(mint, store.created)
+        launch = {'slot': 10, 'blockTime': int(t0), 'meta': {'err': None, 'logMessages': _logs(_create(), _trade(DEV_B, 1, 9.0, 285e6, 39.0, 0.79e9, 9.0))}}
+        sigs = [{'signature': f'live{i}', 'err': None, 'blockTime': int(t0 + 4 + i), 'slot': 20 + i} for i in reversed(range(60))]
+        sigs += [{'signature': 'failed', 'err': {'x': 1}, 'blockTime': int(t0 + 1), 'slot': 11},
+                 {'signature': 'launch', 'err': None, 'blockTime': int(t0), 'slot': 10}]
+        rpc = SigTxRPC(sigs, {'launch': launch})
+        txs, oldest, exact = asyncio.run(onchain.launch_backfill(rpc, 'S', 'T', mint, t0 + 4))
+        self.assertTrue(exact); self.assertEqual(oldest, int(t0)); self.assertEqual([x['signature'] for x in txs], ['launch'])
+        e = Engine(cfg(min_trades=40, min_unique_buyers=20, min_mc_sol=1), store, DB(os.path.join(tempfile.mkdtemp(), 'b.sqlite')),
+                   None, None, None, None)
+        e.c = SigTxRPC(sigs, {'launch': launch})
+        asyncio.run(e.adopt_orphans(time.time()))
+        self.assertIn(mint, store.created); self.assertEqual(e.backfilled, 1)
+        meta = store.meta[mint]
+        self.assertEqual((meta['symbol'], meta['creator']), ('FLY', dev)); self.assertNotIn('adopted', meta)
+        L = store.trades[mint]; self.assertEqual((L[0]['wallet'], L[0]['side']), (dev, 'buy')); self.assertEqual(len(L), 61)
+        self.assertIn('dev_holds_too_much', {f['code'] for f in safety.evaluate(L, time.time(), dev, cfg())['fails']})
+
+    def test_long_gap_is_left_to_adoption(self):
+        sigs = [{'signature': f's{i}', 'err': None, 'blockTime': 1000 + i} for i in reversed(range(300))]
+        txs, oldest, exact = asyncio.run(onchain.launch_backfill(SigTxRPC(sigs, {}), 'S', 'T', 'M', 1290, max_txs=150))
+        self.assertIsNone(txs); self.assertEqual((oldest, exact), (1000, True))
 
 
 if __name__ == '__main__':

@@ -112,6 +112,10 @@ class Config:
     stonk: bool = field(default_factory=lambda: _b('STONK', True))
     # LaunchLab events carry no mint and no trader: one getAccountInfo per new coin and one getTransaction per trade (a few a minute).
     stonk_rpc_url: str = field(default_factory=lambda: _s('STONK_RPC_URL', 'https://api.mainnet-beta.solana.com'))
+    # launches the websocket missed: read from the chain up to the first trade it saw (getTransaction on this RPC)
+    backfill: bool = field(default_factory=lambda: _b('BACKFILL_LAUNCHES', True))
+    backfill_rpc_url: str = field(default_factory=lambda: _s('BACKFILL_RPC_URL', 'https://api.mainnet-beta.solana.com'))
+    backfill_max_txs: int = field(default_factory=lambda: _i('BACKFILL_MAX_TXS', 300))
     stonk_link: str = field(default_factory=lambda: _s('STONK_LINK', 'https://dexscreener.com/solana/{mint}'))
 
     # alerts

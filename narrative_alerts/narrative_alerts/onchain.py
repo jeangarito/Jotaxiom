@@ -43,6 +43,54 @@ async def mint_decimals(client, url, mint) -> int | None:
     return d if isinstance(d, int) and 0 <= d <= 18 else None
 
 
+async def launch_backfill(client, sig_url, tx_url, mint, until_t, max_pages=5, max_txs=300, workers=3):
+    """The mint's transactions from its launch up to until_t (the first trade the live feed saw), read from the chain, to fill
+    the gap a websocket disconnection left: the CreateEvent, the creator's buy, block-0 snipes, an early dump.
+    Returns (txs, oldest_t, exact): txs oldest first as {'signature', 'slot', 't', 'logs'}, or None when the launch is out of
+    reach (more than max_pages x 1000 signatures) or the gap holds more than max_txs transactions (a restart, not a short drop).
+    Signatures from sig_url, transactions from tx_url (one getTransaction each, a few per second)."""
+    sigs, before, exact = [], None, False
+    for _ in range(max_pages):
+        p = {'limit': 1000, 'commitment': 'confirmed', **({'before': before} if before else {})}
+        page = await rpc(client, sig_url, 'getSignaturesForAddress', [mint, p], timeout=15.0)
+        if page is None:
+            break
+        sigs += page
+        if len(page) < 1000:
+            exact = True; break
+        before = page[-1].get('signature')
+    times = [x.get('blockTime') for x in sigs if x.get('blockTime')]
+    oldest = min(times) if times else None
+    if not exact:
+        return None, oldest, False
+    gap = [x for x in reversed(sigs) if x.get('err') is None and x.get('blockTime') and x['blockTime'] <= until_t + 1]
+    if not gap or len(gap) > max_txs:
+        return None, oldest, True
+    sem = asyncio.Semaphore(workers)
+
+    async def one(x):
+        async with sem:
+            tx = await rpc(client, tx_url, 'getTransaction', [x['signature'], {'encoding': 'json', 'maxSupportedTransactionVersion': 1,
+                                                                              'commitment': 'confirmed'}], timeout=15.0)
+            await asyncio.sleep(0.3)
+        logs = ((tx or {}).get('meta') or {}).get('logMessages')
+        if not tx or ((tx.get('meta') or {}).get('err') is not None) or not logs:
+            return None
+        return {'signature': x['signature'], 'slot': tx.get('slot') or x.get('slot'), 't': float(tx.get('blockTime') or x['blockTime']),
+                'logs': logs}
+
+    got = await asyncio.gather(*(one(x) for x in gap))
+    if got and got[0] is None:          # the launch transaction itself could not be read: the gap stays open
+        return None, oldest, True
+    return [g for g in got if g], oldest, True
+
+
+def as_notification(tx: dict) -> dict:
+    """A transaction from launch_backfill in the shape of a live logsNotification (LiveStore.on_notification)."""
+    return {'method': 'logsNotification', 'params': {'context': {'slot': tx['slot']}, 'result': {
+        'context': {'slot': tx['slot']}, 'value': {'signature': tx['signature'], 'err': None, 'logs': tx['logs']}}}}
+
+
 async def first_seen_time(client, url, mint, max_pages=5) -> tuple[float | None, bool]:
     """(time of the oldest signature on the mint, exact?). Pages back up to max_pages x 1000 transactions: exact when it reaches
     the first one, otherwise the oldest found (the token is at least that old)."""

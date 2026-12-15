@@ -27,6 +27,7 @@ later and climbs to a better tier, you get one more alert.
 
 ```
 pump.fun program (Solana websocket, Jotaxiom recorder)          every trade, every launch, every migration
+   │  launch missed by a websocket drop? read back from the chain up to the first trade seen (BACKFILL_LAUNCHES)
    │  activity gate: 90 s - 45 min old, 40+ trades, 20+ buyers, market cap 45+ SOL
    ▼
 safety gate (no network, free) ──fail──► stored as "blocked", never alerted, no X / Claude call spent
