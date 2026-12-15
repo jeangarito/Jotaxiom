@@ -24,6 +24,8 @@ class DB:
         CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, key_hash TEXT UNIQUE, created_t REAL,
             expires_t REAL, active INTEGER DEFAULT 1, last_seen_t REAL, ips TEXT);
         CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
+        CREATE TABLE IF NOT EXISTS shadow_trades (mint TEXT PRIMARY KEY, entered_t REAL, safe INTEGER, groups TEXT, results TEXT);
+        CREATE INDEX IF NOT EXISTS shadow_trades_t ON shadow_trades(entered_t);
         ''')
 
         for table, col in (('discord_posts', 'long_peak_usd REAL'), ('discord_posts', 'long_peak_t REAL')):   # best price within N days
@@ -140,9 +142,20 @@ class DB:
         return self._row(r[0]) if r else None
 
     def open_hot_calls(self, since):
-        rows = self._q('''SELECT id, mint, entered_t, mc_sol, outcome FROM hot_calls WHERE entered_t > ?
+        rows = self._q('''SELECT id, mint, entered_t, mc_sol, outcome, safe, data FROM hot_calls WHERE entered_t > ?
             AND (outcome IS NULL OR outcome NOT LIKE '%"final": true%')''', (since,))
-        return [{'id': r[0], 'mint': r[1], 'entered_t': r[2], 'mc_sol': r[3], 'outcome': json.loads(r[4]) if r[4] else None} for r in rows]
+        return [{'id': r[0], 'mint': r[1], 'entered_t': r[2], 'mc_sol': r[3], 'outcome': json.loads(r[4]) if r[4] else None,
+                 'safe': bool(r[5]), 'data': json.loads(r[6]) if r[6] else {}} for r in rows]
+
+    # shadow paper trading: one simulated trade per Hot board entry (results of every strategy)
+    def add_shadow(self, mint, entered_t, safe, groups, results):
+        self._q('INSERT OR IGNORE INTO shadow_trades (mint, entered_t, safe, groups, results) VALUES (?,?,?,?,?)',
+                (mint, entered_t, int(bool(safe)), json.dumps(groups), json.dumps(results)))
+
+    def shadow_trades(self, since):
+        return [{'mint': r[0], 'entered_t': r[1], 'safe': bool(r[2]), 'groups': json.loads(r[3]), 'results': json.loads(r[4])}
+                for r in self._q('SELECT mint, entered_t, safe, groups, results FROM shadow_trades WHERE entered_t > ? ORDER BY entered_t',
+                                 (since,))]
 
     def set_hot_outcome(self, call_id, outcome):
         self._q('UPDATE hot_calls SET outcome = ? WHERE id = ?', (json.dumps(outcome), call_id))

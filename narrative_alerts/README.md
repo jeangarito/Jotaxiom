@@ -90,6 +90,15 @@ passed the safety checks). An hour later the bot records its peak, lowest and la
 move to PumpSwap, the last one from DexScreener). The Results tab shows, for safe and unsafe entries apart, how many reached 1.5x and
 2x and how many halved: the same measure as the narrative tiers, so the two signals can be compared. No Claude calls.
 
+### Shadow paper trading (would a bot following the Hot board make money?)
+
+No orders and no wallet: when an entry's hour is over, the bot replays the curve trades it recorded and simulates four fixed exit
+rules: +50% / -20%, 2x / -30%, a 30% trailing stop, and holding the hour. Entry and every exit fill 2 s late at the curve price
+then, the pump.fun fee is paid both ways plus a network cost, and a 0.5 SOL position moves the price along the curve. A coin that
+migrates while held is sold at its last curve price. Results by strategy and group (safe, unsafe, bundled, 40+ buyers, 15+ SOL net):
+`GET /api/shadow?hours=168` (admin key), or on the server, read-only: `python -m narrative_alerts.shadow 168 narrative_alerts.sqlite`.
+The rules are fixed on purpose; only a positive average over a full week would justify building a real paper bot.
+
 ### Still climbing (📈, in the Hot tab)
 
 Of the tokens the bot rated in the last 24 h (`RUNNERS_HOURS`), the ones that kept going up after the rating, also after they moved

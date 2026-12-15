@@ -2,7 +2,7 @@
 about the story, combine story + engagement into a score and a tier, alert, then measure what the price did in the next hour."""
 import asyncio, collections, logging, time
 from launch_risk.features import SUPPLY
-from . import onchain, safety as safety_mod
+from . import onchain, shadow, safety as safety_mod
 from .engagement import engagement
 from .hot import HotBoard
 from .runners import RunnerBoard
@@ -443,6 +443,8 @@ class Engine:
             with self.store.lock:
                 L = [x for x in (self.store.trades.get(c['mint']) or []) if x['price'] > 0]; mig = self.store.migrated.get(c['mint'])
             t0, mc0 = c['entered_t'], c['mc_sol']
+            if self.cfg.shadow and now - t0 >= OUTCOME_WINDOW_S:
+                self._shadow(c, L, mig)
             after = [x for x in L if t0 < x['t'] <= t0 + OUTCOME_WINDOW_S]
             if not mc0:
                 continue
@@ -462,6 +464,17 @@ class Engine:
                 x = mk['mc_usd'] / sol / c['mc_sol']
                 o['now_x'] = round(x, 2); o['peak_x'] = round(max(o['peak_x'], x), 2); o['now_source'] = 'dexscreener'
             self.db.set_hot_outcome(c['id'], o)
+
+    def _shadow(self, c, L, mig):
+        """Shadow paper trade for a Hot board entry whose hour is over (simulated on the recorded trades, no real order)."""
+        cfg = self.cfg
+        try:
+            res = shadow.simulate(L, c['entered_t'], cfg.shadow_size_sol, cfg.shadow_fee_pct, cfg.shadow_tx_cost_sol,
+                                  cfg.shadow_latency_s, OUTCOME_WINDOW_S, mig)
+            if res:
+                self.db.add_shadow(c['mint'], c['entered_t'], c.get('safe'), shadow.groups_of(c.get('safe'), c.get('data') or {}), res)
+        except Exception:
+            log.exception('shadow paper trade failed for %s', c['mint'])
 
     async def _hot_outcomes_guarded(self, now):
         try:

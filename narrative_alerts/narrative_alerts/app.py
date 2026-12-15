@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .clients import key_hash, new_key, view as client_view
 from .config import Config
 from .db import DB
+from . import shadow as shadow_mod
 from .tiers import INFO, ORDER, TIERS
 
 STATIC = os.path.join(os.path.dirname(__file__), 'static')
@@ -194,6 +195,12 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
     async def stats(req: Request, hours: int = 24):
         auth(req)
         return tier_stats(db, max(1, min(hours, 24 * 30)))
+
+    @app.get('/api/shadow')
+    async def shadow_results(req: Request, hours: int = 168):
+        admin(req)
+        hours = max(1, min(hours, 24 * 30))
+        return {'hours': hours, **shadow_mod.report(db.shadow_trades(time.time() - hours * 3600))}
 
     @app.get('/api/me')
     async def me(req: Request):
