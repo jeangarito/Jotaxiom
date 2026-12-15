@@ -43,6 +43,24 @@ class RunnersTest(unittest.TestCase):
         self.assertEqual(asyncio.run(b.update(now + 180)), [])
         self.assertEqual(b.state()['rules']['max_drawdown_pct'], 40)
 
+    def test_no_x_link_coins_join_unrated(self):
+        """A coin that passed safety but had no X link (never rated, like $DMR) still joins, measured from that check."""
+        from narrative_alerts.notify import runner_text
+        now = time.time(); db = DB(os.path.join(tempfile.mkdtemp(), 'rx.sqlite')); mk = FakeMarket()
+        db.add_eval({'mint': 'DMR', 'symbol': 'DMR', 'name': 'DeadManRolln', 'created_t': now - 3300, 'evaluated_t': now - 3000,
+                     'status': 'no_x_link', 'safety_passed': True, 'sol_usd': 50.0, 'data': {'safety': {'metrics': {'mc_sol': 100}}}})
+        db.add_eval({'mint': 'BLK', 'symbol': 'BLK', 'name': 'Blocked', 'created_t': now - 3300, 'evaluated_t': now - 3000,
+                     'status': 'blocked', 'safety_passed': False, 'sol_usd': 50.0, 'data': {'safety': {'metrics': {'mc_sol': 100}}}})
+        mk.mk = {'DMR': {'mc_usd': 1_200_000, 'change_pct': {'m5': 5, 'h1': 20}, 'dex': 'pumpswap', 'on_curve': False, 'txns_h1': 10_000},
+                 'BLK': {'mc_usd': 900_000, 'change_pct': {'m5': 5, 'h1': 20}, 'txns_h1': 10_000}}
+        c = dict(runners_hours=24, runners_enter_x=2, runners_stay_x=1.5, runners_max_drawdown=0.4, runners_max=20)
+        items = asyncio.run(RunnerBoard(cfg(**c), db, mk).update(now))
+        self.assertEqual([i['mint'] for i in items], ['DMR'])        # blocked coins never join
+        i = items[0]; self.assertTrue(i['no_x_link']); self.assertIsNone(i['tier']); self.assertEqual(i['x'], 240.0)
+        txt = runner_text({**i, 'alert_t': now}, 'https://pump.fun/coin/DMR')
+        self.assertIn('since the bot scanned it', txt); self.assertIn('Not rated (no X link', txt)
+        self.assertEqual(asyncio.run(RunnerBoard(cfg(runners_include_no_x=False, **c), db, mk).update(now)), [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -357,15 +357,15 @@ async function renderClimbing(silent) {
   const row = (i, k) => `<div class="hot${i.safe ? '' : ' unsafe'}" onclick="location.hash='#/token/${i.mint}'">
       <div class="rank">${k + 1}</div>
       <div class="row" style="gap:8px"><span class="sym">$${esc(i.symbol)}</span><span class="name">${esc(i.name)}</span>
-        ${i.tier ? tierPill(i.tier) : ''}${lpTag(i.launchpad)}</div>
-      <div class="net">${i.x}x<div class="note" style="font-weight:400;font-size:11px">since rated</div></div>
-      <div class="sub"><span><b>${usd(i.mc_usd)}</b> MC now</span><span>${usd(i.mc_at_rating_usd)} when rated ${ago(i.rated_t)} ago</span>
+        ${i.tier ? tierPill(i.tier) : ''}${i.no_x_link ? '<span class="note">not rated · no X link</span>' : ''}${lpTag(i.launchpad)}</div>
+      <div class="net">${i.x}x<div class="note" style="font-weight:400;font-size:11px">since ${i.no_x_link ? 'scanned' : 'rated'}</div></div>
+      <div class="sub"><span><b>${usd(i.mc_usd)}</b> MC now</span><span>${usd(i.mc_at_rating_usd)} when ${i.no_x_link ? 'scanned' : 'rated'} ${ago(i.rated_t)} ago</span>
         <span>best ${i.peak_x}x</span></div>
       <div class="sub"><span>${pct((i.change_pct || {}).m5)} 5m</span><span>${pct((i.change_pct || {}).h1)} 1h</span>
         <span>${i.on_curve ? 'on the pump.fun curve' : 'on ' + esc(i.dex === 'pumpswap' ? 'PumpSwap' : i.dex || 'a DEX')}</span>
         ${i.liquidity_usd ? `<span>${usd(i.liquidity_usd)} liquidity</span>` : ''}<span>on board ${dur(i.on_board_s)}</span>
         ${i.safe ? `<span style="margin-left:auto">${pumpBtn(i.mint, true, i.launchpad)}</span>` : '<span class="bad">✗ failed safety</span>'}</div></div>`;
-  $('#view').innerHTML = hotTabs('climbing') + `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens the bot rated in the
+  $('#view').innerHTML = hotTabs('climbing') + `<div class="panel" style="padding:10px 14px"><p class="note" style="margin:0">Tokens the bot rated (or that passed safety but had no X link) in the
       last ${rules.hours || 24} h that kept going up after the rating, also after moving to PumpSwap. A token joins at ${rules.enter_x}x its market
       cap at the rating while still rising over the last hour, and leaves under ${rules.stay_x}x or ${rules.max_drawdown_pct}% below its best on the
       board. Prices from DexScreener, updated ${r.updated_t ? ago(r.updated_t) + ' ago' : '…'}.</p>

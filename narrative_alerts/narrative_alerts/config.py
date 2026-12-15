@@ -59,6 +59,8 @@ class Config:
     hot_max: int = field(default_factory=lambda: _i('HOT_MAX', 25))
     # "Still climbing": rated tokens that kept going up after the rating (also on PumpSwap)
     runners_hours: float = field(default_factory=lambda: _f('RUNNERS_HOURS', 24))
+    # coins that passed safety but were skipped for having no X link (never rated) can still join 'Still climbing'
+    runners_include_no_x: bool = field(default_factory=lambda: _b('RUNNERS_INCLUDE_NO_X_LINK', True))
     runners_enter_x: float = field(default_factory=lambda: _f('RUNNERS_ENTER_X', 2))
     runners_stay_x: float = field(default_factory=lambda: _f('RUNNERS_STAY_X', 1.5))
     runners_max_drawdown: float = field(default_factory=lambda: _f('RUNNERS_MAX_DRAWDOWN_PCT', 40) / 100)

@@ -62,9 +62,10 @@ class DB:
     def set_outcome(self, eval_id, outcome):
         self._q('UPDATE evals SET outcome = ? WHERE id = ?', (json.dumps(outcome), eval_id))
 
-    def rated_since(self, since):
-        """Every rating made after `since`, oldest first."""
-        return [self._row(r) for r in self._q("SELECT * FROM evals WHERE status = 'rated' AND evaluated_t > ? ORDER BY id", (since,))]
+    def rated_since(self, since, statuses=('rated',)):
+        """Every rating made after `since`, oldest first (with statuses, also those evals: e.g. 'no_x_link')."""
+        return [self._row(r) for r in self._q(f"SELECT * FROM evals WHERE status IN ({','.join('?' * len(statuses))}) AND evaluated_t > ? "
+                                               "ORDER BY id", (*statuses, since))]
 
     # Hot board entries: the first time each token joined the board, and what its market cap did in the next hour
     def add_hot_call(self, row: dict) -> bool:

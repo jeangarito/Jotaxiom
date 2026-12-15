@@ -88,13 +88,13 @@ class Discord:
     def runner_embed(self, i):
         ch = i.get('change_pct') or {}; lp = i.get('launchpad')
         tier = INFO.get(i.get('tier') or '', {}).get('label')
-        fields = [{'name': 'Since rated', 'value': f"{i['x']}x ({usd(i.get('mc_at_rating_usd'))} → {usd(i.get('mc_usd'))})", 'inline': True},
+        fields = [{'name': 'Since scanned' if i.get('no_x_link') else 'Since rated', 'value': f"{i['x']}x ({usd(i.get('mc_at_rating_usd'))} → {usd(i.get('mc_usd'))})", 'inline': True},
                   {'name': '1h', 'value': f"{ch['h1']:+.0f}%" if ch.get('h1') is not None else '?', 'inline': True},
                   {'name': 'Liquidity', 'value': usd(i.get('liquidity_usd')), 'inline': True},
                   {'name': 'Links', 'value': self._links(i['mint'], lp), 'inline': False},
                   {'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False}]
         return {'title': f"📈 Still climbing · ${i.get('symbol') or ''} — {i.get('name') or ''}"[:250],
-                'description': (f'Rated {tier.lower()}, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else ''),
+                'description': ('Not rated (no X link in the token), ' if i.get('no_x_link') else f'Rated {tier.lower()}, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else ''),
                 'color': GREEN, 'fields': fields, 'footer': {'text': f"{i['mint']} · {safety_line(i)} · facts, not advice"},
                 'timestamp': _iso(time.time())}
 

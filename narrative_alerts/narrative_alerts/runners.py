@@ -20,8 +20,11 @@ class RunnerBoard:
     async def update(self, now: float | None = None) -> list[dict]:
         cfg, now = self.cfg, now or time.time()
         first, last = {}, {}
-        for r in self.db.rated_since(now - cfg.runners_hours * 3600):      # oldest first
-            first.setdefault(r['mint'], r); last[r['mint']] = r
+        statuses = ('rated', 'no_x_link') if cfg.runners_include_no_x else ('rated',)
+        for r in self.db.rated_since(now - cfg.runners_hours * 3600, statuses):      # oldest first
+            first.setdefault(r['mint'], r)      # measured from the first time the bot looked at it (rated or not)
+            if r['status'] == 'rated' or last.get(r['mint'], {}).get('status') != 'rated':
+                last[r['mint']] = r             # the latest rating; a coin never rated keeps its latest skipped check
         sol_now = await self.market.sol_usd() if first else None
         base = {}
         for m, r in first.items():
@@ -54,7 +57,7 @@ class RunnerBoard:
         for x, m, mk, mc0 in cands[:cfg.runners_max]:
             r, r0 = last[m], first[m]
             items.append({'mint': m, 'symbol': r.get('symbol') or mk.get('symbol'), 'name': r.get('name') or mk.get('name'),
-                          'tier': r.get('tier'), 'score': r.get('score'), 'launchpad': (r.get('data') or {}).get('launchpad'), 'rated_t': r0['evaluated_t'], 'created_t': r0.get('created_t'),
+                          'tier': r.get('tier'), 'score': r.get('score'), 'no_x_link': r.get('status') == 'no_x_link', 'launchpad': (r.get('data') or {}).get('launchpad'), 'rated_t': r0['evaluated_t'], 'created_t': r0.get('created_t'),
                           'safe': bool(r.get('safety_passed')),
                           'safety_warnings': [w.get('code') for w in ((r.get('data') or {}).get('safety') or {}).get('warnings') or []],
                           'mc_at_rating_usd': round(mc0), 'mc_usd': mk['mc_usd'],

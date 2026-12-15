@@ -50,12 +50,12 @@ def runner_text(i: dict, link: str, ref_code: str = '') -> str:
     hours = (i.get('alert_t') or 0) - (i.get('rated_t') or 0)
     tier = T.get(i.get('tier') or '', {}).get('label')
     lines = [f"📈 <b>STILL CLIMBING</b> · <b>${e(i.get('symbol') or '')}</b> — {e(i.get('name') or '')}",
-             f"<b>{i['x']}x</b> since the bot rated it{f' {hours / 3600:.1f} h ago' if hours > 0 else ''} "
+             f"<b>{i['x']}x</b> since the bot {'scanned' if i.get('no_x_link') else 'rated'} it{f' {hours / 3600:.1f} h ago' if hours > 0 else ''} "
              f"(${fmt(i.get('mc_at_rating_usd'))} → ${fmt(i.get('mc_usd'))} MC)",
              ' · '.join(p for p in (f"{ch['h1']:+.0f}% 1h" if ch.get('h1') is not None else '', f"{ch['m5']:+.0f}% 5m" if ch.get('m5') is not None else '',
                                    'on the curve' if i.get('on_curve') else f"on {e(i.get('dex') or 'a DEX')}",
                                    f"${fmt(i.get('liquidity_usd'))} liquidity" if i.get('liquidity_usd') else '') if p),
-             (f'Rated: {e(tier)} · ' if tier else '') + safety_line(i),
+             ('Not rated (no X link in the token) · ' if i.get('no_x_link') else f'Rated: {e(tier)} · ' if tier else '') + safety_line(i),
              f'<b>{DEV_DUMP_LINE}</b>' if dev_dumped(i) else '',
              f"<i>Already up {i['x']}x: late entries can fall fast. Facts, not advice.</i>",
              f"<code>{i['mint']}</code>",
