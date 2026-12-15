@@ -47,6 +47,15 @@ def safety_line(i: dict) -> str:
 DEV_DUMP_LINE = '⚠️ The creator sold their whole launch buy in the first minutes'
 
 
+def same_name_line(i: dict) -> str:
+    """Warning for a coin whose ticker another coin scanned in the same hours also uses."""
+    n = i.get('same_name') or 0
+    if not n:
+        return ''
+    other = 'another coin' if n == 1 else f'{n} other coins'
+    return f"⚠️ Same name as {other} launched in the last hours: check the contract before buying"
+
+
 def dev_dumped(i: dict) -> bool:
     return 'dev_dumped' in (i.get('safety_warnings') or [])
 

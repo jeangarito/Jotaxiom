@@ -3,7 +3,7 @@ and one hour later the same post is updated with what happened and a short resul
 so the channel is an honest track record. Needs only DISCORD_WEBHOOK_URL (no bot account). Never logs the URL (it is a secret)."""
 import json, logging, time
 import httpx
-from .safety import safety_line, dev_dumped, DEV_DUMP_LINE
+from .safety import safety_line, dev_dumped, DEV_DUMP_LINE, same_name_line
 from .tiers import INFO
 
 log = logging.getLogger('discord')
@@ -94,7 +94,7 @@ class Discord:
                   {'name': 'Links', 'value': self._links(i['mint'], lp), 'inline': False},
                   {'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False}]
         return {'title': f"📈 Still climbing · ${i.get('symbol') or ''} — {i.get('name') or ''}"[:250],
-                'description': ('Not rated (no X link in the token), ' if i.get('no_x_link') else f'Rated {tier.lower()}, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else ''),
+                'description': ('Not rated (no X link in the token), ' if i.get('no_x_link') else f'Rated {tier.lower()}, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else '') + (f'\n**{same_name_line(i)}**' if i.get('same_name') else ''),
                 'color': GREEN, 'fields': fields, 'footer': {'text': f"{i['mint']} · {safety_line(i)} · facts, not advice"},
                 'timestamp': _iso(time.time())}
 

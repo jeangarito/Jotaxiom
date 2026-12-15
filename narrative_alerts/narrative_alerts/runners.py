@@ -25,6 +25,11 @@ class RunnerBoard:
             first.setdefault(r['mint'], r)      # measured from the first time the bot looked at it (rated or not)
             if r['status'] == 'rated' or last.get(r['mint'], {}).get('status') != 'rated':
                 last[r['mint']] = r             # the latest rating; a coin never rated keeps its latest skipped check
+        by_name: dict[str, set] = {}      # same ticker, different coins (copies): flagged so nobody buys the wrong one
+        for m, r in first.items():
+            k = (r.get('symbol') or '').strip().lower()
+            if k:
+                by_name.setdefault(k, set()).add(m)
         sol_now = await self.market.sol_usd() if first else None
         base = {}
         for m, r in first.items():
@@ -56,7 +61,8 @@ class RunnerBoard:
         items = []
         for x, m, mk, mc0 in cands[:cfg.runners_max]:
             r, r0 = last[m], first[m]
-            items.append({'mint': m, 'symbol': r.get('symbol') or mk.get('symbol'), 'name': r.get('name') or mk.get('name'),
+            twins = by_name.get((r.get('symbol') or '').strip().lower(), set()) - {m}
+            items.append({'same_name': len(twins),'mint': m, 'symbol': r.get('symbol') or mk.get('symbol'), 'name': r.get('name') or mk.get('name'),
                           'tier': r.get('tier'), 'score': r.get('score'), 'no_x_link': r.get('status') == 'no_x_link', 'launchpad': (r.get('data') or {}).get('launchpad'), 'rated_t': r0['evaluated_t'], 'created_t': r0.get('created_t'),
                           'safe': bool(r.get('safety_passed')),
                           'safety_warnings': [w.get('code') for w in ((r.get('data') or {}).get('safety') or {}).get('warnings') or []],

@@ -61,6 +61,22 @@ class RunnersTest(unittest.TestCase):
         self.assertIn('since the bot scanned it', txt); self.assertIn('Not rated (no X link', txt)
         self.assertEqual(asyncio.run(RunnerBoard(cfg(runners_include_no_x=False, **c), db, mk).update(now)), [])
 
+    def test_same_name_is_flagged(self):
+        """Two coins with the same ticker (the real $DMR and a copy): both marked, so nobody buys the wrong contract."""
+        from narrative_alerts.notify import runner_text
+        from narrative_alerts.discord import Discord
+        now = time.time(); db = DB(os.path.join(tempfile.mkdtemp(), 'rn.sqlite')); mk = FakeMarket()
+        rate(db, 'REAL', 'DMR', now - 3000, 100); rate(db, 'COPY', 'dmr', now - 3500, 60); rate(db, 'SOLO', 'SOLO', now - 3000, 100)
+        up = {'change_pct': {'m5': 5, 'h1': 20}, 'txns_h1': 500}
+        mk.mk = {'REAL': {'mc_usd': 1_000_000, **up}, 'COPY': {'mc_usd': 30_000, **up}, 'SOLO': {'mc_usd': 20_000, **up}}
+        b = RunnerBoard(cfg(runners_hours=24, runners_enter_x=2, runners_stay_x=1.5, runners_max_drawdown=0.4, runners_max=20), db, mk)
+        items = {i['mint']: i for i in asyncio.run(b.update(now))}
+        self.assertEqual((items['REAL']['same_name'], items['COPY']['same_name'], items['SOLO']['same_name']), (1, 1, 0))
+        txt = runner_text({**items['COPY'], 'alert_t': now}, 'https://pump.fun/coin/COPY')
+        self.assertIn('Same name as another coin', txt); self.assertIn('COPY', txt)
+        self.assertNotIn('Same name', runner_text({**items['SOLO'], 'alert_t': now}, 'x'))
+        self.assertIn('Same name', Discord(cfg(), None, None).runner_embed(items['REAL'])['description'])
+
 
 if __name__ == '__main__':
     unittest.main()

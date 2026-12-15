@@ -107,6 +107,8 @@ market cap at the rating while still up over the last hour, and leaves under `RU
 `RUNNERS_MAX_DRAWDOWN_PCT` (40%) below its best level on the board. Ranked by how many times it went up since the rating.
 Coins that passed the safety checks but were skipped for having no X link (never rated by Claude) join too
 (`RUNNERS_INCLUDE_NO_X_LINK`, on by default), measured from the market cap at that check and marked "not rated · no X link".
+When two coins the bot looked at in the window share a ticker (a copy of a runner), both are marked "same name as another
+coin" on the board and in the alert, so nobody buys the wrong contract.
 
 **Alerts.** When a token joins Still climbing, the bot sends one alert (Web Push and Telegram, to every subscriber whatever
 their tier setting) if it passed the safety checks and has at least `RUNNERS_ALERT_MIN_LIQUIDITY_USD` of liquidity
