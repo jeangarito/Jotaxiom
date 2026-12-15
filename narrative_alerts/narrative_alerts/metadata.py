@@ -3,6 +3,7 @@ import re
 import httpx
 
 _TWEET = re.compile(r'(?:https?://)?(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,20})/status(?:es)?/(\d{5,25})', re.I)
+_TWEET_NOUSER = re.compile(r'(?:https?://)?(?:www\.|mobile\.)?(?:x|twitter)\.com/i/(?:web/)?status(?:es)?/(\d{5,25})', re.I)   # x.com/i/web/status/ID
 _COMMUNITY = re.compile(r'(?:https?://)?(?:www\.)?(?:x|twitter)\.com/i/communities/(\d{5,25})', re.I)
 _PROFILE = re.compile(r'(?:https?://)?(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,20})/?(?:\?.*)?$', re.I)
 _RESERVED = {'i', 'home', 'search', 'explore', 'intent', 'share', 'hashtag', 'settings', 'messages', 'notifications'}
@@ -16,6 +17,9 @@ def parse_x_link(url: str | None) -> dict | None:
     m = _TWEET.search(u)
     if m:
         return {'kind': 'tweet', 'user': m.group(1), 'tweet_id': m.group(2), 'url': f'https://x.com/{m.group(1)}/status/{m.group(2)}'}
+    m = _TWEET_NOUSER.search(u)
+    if m:        # a post link without its author: FxTwitter finds the post by its id whatever name is in the path
+        return {'kind': 'tweet', 'user': 'i', 'tweet_id': m.group(1), 'url': f'https://x.com/i/status/{m.group(1)}'}
     m = _COMMUNITY.search(u)
     if m:
         return {'kind': 'community', 'community_id': m.group(1), 'url': f'https://x.com/i/communities/{m.group(1)}'}

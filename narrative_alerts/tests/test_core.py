@@ -21,6 +21,10 @@ class Links(unittest.TestCase):
     def test_x_links(self):
         self.assertEqual(parse_x_link('https://x.com/javierthedev/status/2124220370701951123?s=20')['tweet_id'], '2124220370701951123')
         self.assertEqual(parse_x_link('twitter.com/abc/statuses/123456789')['kind'], 'tweet')
+        # $gambul on Dec 15: a post link without its author (x.com/i/web/status/ID) was taken for "no X link"
+        g = parse_x_link('https://x.com/i/web/status/2132694704303300982')
+        self.assertEqual((g['kind'], g['tweet_id'], g['user']), ('tweet', '2132694704303300982', 'i'))
+        self.assertEqual(parse_x_link('https://twitter.com/i/status/123456789')['tweet_id'], '123456789')
         self.assertEqual(parse_x_link('https://x.com/i/communities/1891234567890')['kind'], 'community')
         self.assertEqual(parse_x_link('https://x.com/CHEDDOSOl')['user'], 'CHEDDOSOl')
         self.assertIsNone(parse_x_link('https://x.com/search?q=abc'))
