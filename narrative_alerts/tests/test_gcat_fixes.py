@@ -118,6 +118,18 @@ class Recheck(unittest.TestCase):
         b, n, now = self._board(lambda m, now: None)
         self.assertEqual(b.items[0]['safety_warnings'], [])
 
+    def test_rating_bot_warnings_hold_when_no_recheck(self):
+        """$PARTY: dust buys seen at the rating, coin no longer in memory (no re-check): the alert stays held."""
+        now = time.time(); mk = FakeMarket(); n = FakeNotifier()
+        self.db.add_eval({'mint': 'P', 'symbol': 'PARTY', 'name': 'Party', 'created_t': now - 3300, 'evaluated_t': now - 3000,
+                          'status': 'rated', 'tier': 'low', 'score': 30, 'safety_passed': True, 'sol_usd': 50.0,
+                          'data': {'safety': {'metrics': {'mc_sol': 100}, 'warnings': [{'code': 'launch_not_seen'}, {'code': 'dust_buys'}]}}})
+        mk.mk = {'P': {'mc_usd': 38_000, 'change_pct': {'h1': 300}, 'liquidity_usd': 20_000, 'dex': 'pumpswap', 'txns_h1': 200, 'pair_created_t': now - 7200}}
+        b = RunnerBoard(cfg(runners_hours=24, runners_enter_x=2, runners_stay_x=1.5, runners_max_drawdown=0.4, runners_max=20),
+                        self.db, mk, n, recheck=lambda m, t: None)
+        asyncio.run(b.update(now))
+        self.assertEqual(n.sent, []); self.assertIn('dust_buys (seen when rated)', b.held['P'])
+
     def test_runner_without_feed_data_still_alerts_but_says_so(self):
         _b, n, _ = self._board(lambda m, now: None); self.assertEqual(n.sent, ['M'])
 

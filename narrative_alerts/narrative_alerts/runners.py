@@ -111,19 +111,27 @@ class RunnerBoard:
             except Exception:
                 log.exception('safety re-check failed for %s', i['mint'])
         if s is None:
-            return {**i, 'safety_rechecked': False, 'safety_fresh': False}
+            # no trades to check again (coin no longer in memory): the bot signs seen at the rating still hold it back
+            out = {**i, 'safety_rechecked': False, 'safety_fresh': False}
+            bots = [c for c in (i.get('safety_warnings') or []) if c in BOT_WARNINGS]
+            if bots:
+                self._hold(i, [b + ' (seen when rated)' for b in bots]); out['safe'] = False
+            return out
         bots = [w['code'] for w in s['warnings'] if w['code'] in BOT_WARNINGS]
         out = {**i, 'safety_rechecked': True, 'safety_fresh': bool(s.get('fresh')), 'safety_checked_t': now,
                'safety_warnings': [w['code'] for w in s['warnings']]}
         if not s['passed'] or bots:
-            why = [f['code'] for f in s['fails']] + bots
-            if self.held.get(i['mint']) != ', '.join(why):
-                self.held[i['mint']] = ', '.join(why)
-                log.info('still climbing alert held for %s $%s: %s', i['mint'], i.get('symbol'), ', '.join(why))
-            if len(self.held) > 2000:
-                self.held.clear()
+            self._hold(i, [f['code'] for f in s['fails']] + bots)
             out['safe'] = False
         return out
+
+    def _hold(self, i, why):
+        """Log once per token and reason that its alert is held back."""
+        if self.held.get(i['mint']) != ', '.join(why):
+            self.held[i['mint']] = ', '.join(why)
+            log.info('still climbing alert held for %s $%s: %s', i['mint'], i.get('symbol'), ', '.join(why))
+        if len(self.held) > 2000:
+            self.held.clear()
 
     def state(self) -> dict:
         c = self.cfg
