@@ -130,6 +130,17 @@ class Recheck(unittest.TestCase):
         asyncio.run(b.update(now))
         self.assertEqual(n.sent, []); self.assertIn('dust_buys (seen when rated)', b.held['P'])
 
+    def test_hold_survives_restart(self):
+        """$TRUMPEDO: held for top10 by a re-check, then a restart emptied the trades (no re-check): still held."""
+        bad = lambda m, now: {'passed': False, 'fails': [{'code': 'top10_concentration'}], 'warnings': [], 'fresh': True}
+        b, n, now = self._board(bad)
+        self.assertEqual(n.sent, [])
+        b2 = RunnerBoard(b.cfg, self.db, b.market, n, recheck=lambda m, t: None)      # after the restart
+        asyncio.run(b2.update(now + 120))
+        self.assertEqual(n.sent, []); self.assertIn('top10_concentration (held before a restart)', b2.held['M'])
+        b2.recheck = lambda m, t: {'passed': True, 'fails': [], 'warnings': [], 'fresh': True}     # passes again: released
+        asyncio.run(b2.update(now + 180)); self.assertEqual(n.sent, ['M'])
+
     def test_runner_without_feed_data_still_alerts_but_says_so(self):
         _b, n, _ = self._board(lambda m, now: None); self.assertEqual(n.sent, ['M'])
 

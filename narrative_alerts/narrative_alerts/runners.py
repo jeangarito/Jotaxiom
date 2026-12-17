@@ -2,7 +2,7 @@
 the rating, also after they moved to PumpSwap. Prices from DexScreener (one call per 30 tokens, every minute). A token joins at
 RUNNERS_ENTER_X times its market cap at the rating while still rising over the last hour, and leaves when it falls under
 RUNNERS_STAY_X or drops RUNNERS_MAX_DRAWDOWN from the best level seen on the board."""
-import logging, time
+import json, logging, time
 from .safety import BOT_WARNINGS
 
 log = logging.getLogger('runners')
@@ -113,25 +113,47 @@ class RunnerBoard:
         if s is None:
             # no trades to check again (coin no longer in memory): the bot signs seen at the rating still hold it back
             out = {**i, 'safety_rechecked': False, 'safety_fresh': False}
-            bots = [c for c in (i.get('safety_warnings') or []) if c in BOT_WARNINGS]
-            if bots:
-                self._hold(i, [b + ' (seen when rated)' for b in bots]); out['safe'] = False
+            why = [c + ' (seen when rated)' for c in (i.get('safety_warnings') or []) if c in BOT_WARNINGS]
+            before = self._held_before(i['mint'], now)
+            if before:      # held by a re-check before a restart wiped the trades: still held
+                why.append(before + ' (held before a restart)')
+            if why:
+                self._hold(i, why, now, save=False); out['safe'] = False
             return out
         bots = [w['code'] for w in s['warnings'] if w['code'] in BOT_WARNINGS]
         out = {**i, 'safety_rechecked': True, 'safety_fresh': bool(s.get('fresh')), 'safety_checked_t': now,
                'safety_warnings': [w['code'] for w in s['warnings']]}
         if not s['passed'] or bots:
-            self._hold(i, [f['code'] for f in s['fails']] + bots)
+            self._hold(i, [f['code'] for f in s['fails']] + bots, now)
             out['safe'] = False
+        elif self._held_before(i['mint'], now):
+            self._save_hold(i['mint'], '', now)       # the re-check passes now: forget the earlier hold
         return out
 
-    def _hold(self, i, why):
-        """Log once per token and reason that its alert is held back."""
+    def _hold(self, i, why, now, save=True):
+        """Log once per token and reason that its alert is held back; re-check holds are kept in the database so a restart
+        (which empties the trades in memory) does not let the alert out on the older rating."""
         if self.held.get(i['mint']) != ', '.join(why):
             self.held[i['mint']] = ', '.join(why)
             log.info('still climbing alert held for %s $%s: %s', i['mint'], i.get('symbol'), ', '.join(why))
+            if save:
+                self._save_hold(i['mint'], ', '.join(why), now)
         if len(self.held) > 2000:
             self.held.clear()
+
+    def _save_hold(self, mint, why, now):
+        try:
+            self.db.put('runner_held:' + mint, json.dumps({'why': why, 't': now}))
+        except Exception:
+            pass
+
+    def _held_before(self, mint, now):
+        """Reasons a re-check held this token back in the last RUNNERS_HOURS, or ''."""
+        try:
+            v = json.loads(self.db.get('runner_held:' + mint) or '{}')
+        except Exception:
+            return ''
+        return v.get('why') or '' if now - (v.get('t') or 0) < self.cfg.runners_hours * 3600 else ''
 
     def state(self) -> dict:
         c = self.cfg
