@@ -31,7 +31,7 @@ pump.fun program (Solana websocket, Jotaxiom recorder)          every trade, eve
    │  activity gate: 90 s - 45 min old, 40+ trades, 20+ buyers, market cap 45+ SOL
    ▼
 safety gate (no network, free) ──fail──► stored as "blocked", never alerted, no X / Claude call spent
-   │  token metadata (IPFS) → X link? ── none ──► skipped (REQUIRE_X_LINK)
+   │  token metadata (IPFS) → X link? ── none ──► ask GMGN (GMGN_API_KEY) → still none ──► skipped (REQUIRE_X_LINK)
    │  mint account (RPC): mint/freeze authority revoked, no dangerous Token-2022 extensions
    ▼
 X post (FxTwitter, no key): text, quoted post, images, author, views, likes, reposts, replies, quotes, age

@@ -43,6 +43,9 @@ class Config:
     min_unique_buyers: int = field(default_factory=lambda: _i('MIN_UNIQUE_BUYERS', 20))
     min_mc_sol: float = field(default_factory=lambda: _f('MIN_MC_SOL', 45))
     require_x_link: bool = field(default_factory=lambda: _b('REQUIRE_X_LINK', True))
+    # no X link in the launch metadata: ask GMGN (read-only key) for the coin's X account before skipping it
+    gmgn_api_key: str = field(default_factory=lambda: _s('GMGN_API_KEY', ''))
+    gmgn_url: str = field(default_factory=lambda: _s('GMGN_URL', 'https://openapi.gmgn.ai'))
     reeval_after_s: float = field(default_factory=lambda: _f('REEVAL_AFTER_MIN', 10) * 60)
     max_evals_per_token: int = field(default_factory=lambda: _i('MAX_EVALS_PER_TOKEN', 2))
     max_claude_calls_per_hour: int = field(default_factory=lambda: _i('MAX_CLAUDE_CALLS_PER_HOUR', 120))

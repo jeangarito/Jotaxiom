@@ -5,6 +5,7 @@ from launch_risk.features import SUPPLY
 from . import onchain, shadow, safety as safety_mod
 from .engagement import engagement
 from .hot import HotBoard
+from .gmgn import GMGN
 from .runners import RunnerBoard
 from .metadata import fetch_metadata
 from .narrative import build_context, fetch_image
@@ -34,6 +35,7 @@ class Engine:
         self.cfg, self.store, self.db, self.c, self.x, self.judge, self.notify = cfg, store, db, client, xsource, judge, notifier
         self.market = market        # SOL/USD, kept with each check so market caps can be shown in dollars
         self.meta_cache: dict[str, dict | None] = {}
+        self.gmgn = GMGN(client, cfg.gmgn_api_key, cfg.gmgn_url) if getattr(cfg, 'gmgn_api_key', '') else None
         self.names = collections.deque(); self._seen_names = set()   # (t, name, symbol) of launches, last 24 h
         self.claude_calls = collections.deque()
         self.x_posts: dict[str, dict[str, float]] = {}    # X post id -> {mint: first seen}, last 24 h
@@ -272,6 +274,14 @@ class Engine:
                     self.meta_cache.pop(k, None)
         meta = self.meta_cache[mint]
         link = (meta or {}).get('x')
+        if not link and self.gmgn is not None:      # the dev may have added the X after launch: GMGN knows it
+            g = await self.gmgn.token(mint, now)
+            if g and g.get('x'):
+                link = g['x']
+                meta = {**(meta or {}), 'x': link, 'x_source': 'gmgn', 'gmgn': g.get('stats') or {}}
+                log.info('X of %s $%s found on GMGN: %s', mint, base['symbol'], link.get('url'))
+            elif g:
+                meta = {**(meta or {}), 'gmgn': g.get('stats') or {}}
         if cfg.require_x_link and not link:
             self.db.add_eval({**base, 'status': 'no_x_link', 'safety_passed': True, 'data': {'safety': safe, 'meta': meta}})
             return None
