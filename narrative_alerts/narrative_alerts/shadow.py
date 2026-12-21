@@ -14,6 +14,9 @@ import json, os, statistics, sys, time
 from launch_risk.features import SUPPLY
 
 CURVE_K = 30.0 * 1_073_000_000          # pump.fun constant product, SOL x tokens (virtual reserves)
+# the SOL curve completes (migration) near 115 virtual SOL, i.e. ~411 SOL market cap: a higher curve price is bad data
+MAX_CURVE_MC_SOL = 420.0
+MAX_CURVE_PRICE = MAX_CURVE_MC_SOL / SUPPLY
 HOLD_S = 3600
 
 # name -> (take profit x, stop loss x, trailing drop from the peak). None = not used. Fixed on purpose: tuning them on the same
@@ -53,9 +56,13 @@ def simulate(trades: list[dict], entered_t: float, size_sol=0.5, fee_pct=1.25, t
              hold_s=HOLD_S, migrated_t=None, strategies=STRATEGIES) -> dict | None:
     """trades: the coin's curve trades in time order, priced in SOL per token. Returns {strategy: result} or None when the
     recording does not cover the entry (restart, coin not in memory)."""
+    if any(x.get('q') for x in trades):
+        return None         # paired with USDC, a stock or another coin: not the SOL curve these fills model
     L = [x for x in trades if x.get('price', 0) > 0 and x.get('sol_curve', True)]
     if not L or L[0]['t'] > entered_t:
         return None
+    if any(x['price'] > MAX_CURVE_PRICE for x in L if x['t'] <= entered_t + hold_s):
+        return None         # a price the pump.fun SOL curve cannot reach (mispriced data, another curve): not simulated
     t_in = entered_t + latency_s
     p_in = _price_at(L, t_in)
     if not p_in:
@@ -110,9 +117,19 @@ def groups_of(safe: bool, data: dict) -> list[str]:
     return g
 
 
+def plausible(results: dict) -> bool:
+    """False for a simulated trade whose prices the SOL curve cannot reach (stored before that check existed)."""
+    mc = (results.get('_entry') or {}).get('mc_sol') or 0
+    if not mc or mc > MAX_CURVE_MC_SOL:
+        return False
+    return all((r.get('exit_x') or 0) * mc <= MAX_CURVE_MC_SOL for k, r in results.items() if k != '_entry')
+
+
 def report(rows: list[dict]) -> dict:
     """rows: [{'groups': [...], 'results': {strategy: {...}}}]. Per group and strategy: trades, win rate, average and median
-    return, total P&L in SOL."""
+    return, best single return, total P&L in SOL. Trades with impossible curve prices are left out and counted."""
+    bad = [r for r in rows if not plausible(r['results'])]
+    rows = [r for r in rows if plausible(r['results'])]
     table = []
     for g in GROUPS:
         rs = [r for r in rows if g in r['groups']]
@@ -127,19 +144,20 @@ def report(rows: list[dict]) -> dict:
             table.append({'group': g, 'strategy': s, 'trades': len(res),
                           'win_pct': round(100 * sum(1 for v in rets if v > 0) / len(res), 1),
                           'avg_ret_pct': round(statistics.mean(rets), 1), 'median_ret_pct': round(statistics.median(rets), 1),
+                          'best_ret_pct': max(rets),
                           'total_pnl_sol': round(sum(x['pnl_sol'] for x in res), 3), 'exits': exits})
-    return {'trades_simulated': len(rows), 'table': table,
+    return {'trades_simulated': len(rows), 'left_out_bad_prices': len(bad), 'table': table,
             'note': 'Simulated on recorded pump.fun curve trades: entry and exits 2 s late, pump.fun fee both ways, own price '
                     'impact. No real orders. A positive average return over a full week would be the first sign of an edge.'}
 
 
 def format_table(rep: dict) -> str:
-    lines = [f"trades simulated: {rep['trades_simulated']}",
-             f"{'group':<10} {'strategy':<11} {'n':>5} {'win%':>6} {'avg%':>7} {'med%':>7} {'P&L SOL':>9}  exits"]
+    lines = [f"trades simulated: {rep['trades_simulated']} (left out, impossible curve prices: {rep.get('left_out_bad_prices', 0)})",
+             f"{'group':<10} {'strategy':<11} {'n':>5} {'win%':>6} {'avg%':>7} {'med%':>7} {'best%':>7} {'P&L SOL':>9}  exits"]
     for r in rep['table']:
         ex = ' '.join(f'{k}:{v}' for k, v in sorted(r['exits'].items()))
         lines.append(f"{r['group']:<10} {r['strategy']:<11} {r['trades']:>5} {r['win_pct']:>6} {r['avg_ret_pct']:>7} "
-                     f"{r['median_ret_pct']:>7} {r['total_pnl_sol']:>9}  {ex}")
+                     f"{r['median_ret_pct']:>7} {r['best_ret_pct']:>7} {r['total_pnl_sol']:>9}  {ex}")
     return '\n'.join(lines)
 
 

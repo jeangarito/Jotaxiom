@@ -59,6 +59,16 @@ class SimulateTest(unittest.TestCase):
         self.assertIsNone(shadow.simulate([tr(1100, P0)], 1000.0))            # first trade after the entry (restart)
         self.assertIsNone(shadow.simulate([], 1000.0))
 
+    def test_impossible_prices_and_quote_coins_are_not_simulated(self):
+        self.assertIsNone(shadow.simulate(path([(60, 30.0)]), 1000.0))         # 900 SOL market cap: not the SOL curve
+        q = path([(60, 1.2)]); q[1]['q'] = 'USDC'
+        self.assertIsNone(shadow.simulate(q, 1000.0))
+        good = shadow.simulate(path([(60, 2.2)]), 1000.0)
+        bad = {**good, 'hold_1h': {**good['hold_1h'], 'exit_x': 500.0, 'ret_pct': 49000.0, 'pnl_sol': 245.0}}   # stored before the check
+        rep = shadow.report([{'groups': ['all'], 'results': good}, {'groups': ['all'], 'results': bad}])
+        self.assertEqual((rep['trades_simulated'], rep['left_out_bad_prices']), (1, 1))
+        self.assertIn('left out, impossible curve prices: 1', shadow.format_table(rep))
+
     def test_groups_and_report(self):
         self.assertEqual(shadow.groups_of(False, {'fails': ['bundled_launch'], 'buyers': 45, 'net_buy_sol': 20}),
                          ['all', 'unsafe', 'bundled', 'buyers_40', 'net_15sol'])
