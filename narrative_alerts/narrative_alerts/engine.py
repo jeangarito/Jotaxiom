@@ -7,6 +7,7 @@ from .engagement import engagement
 from .hot import HotBoard
 from .gmgn import GMGN
 from .runners import RunnerBoard
+from .scanner import ScannerPaper
 from .metadata import fetch_metadata
 from .narrative import build_context, fetch_image
 from .tiers import ORDER, tier_for, at_least
@@ -45,6 +46,7 @@ class Engine:
         self.adopt_tried: dict[str, float] = {}    # orphan mint -> last on-chain lookup
         self.backfilled = 0                         # launches recovered from the chain since start
         self.hot = HotBoard(cfg, store, db)
+        self.scanner = ScannerPaper(cfg, store, db) if getattr(cfg, 'scan_paper', False) else None
         self.runners = RunnerBoard(cfg, db, market, notifier, recheck=self.recheck) if market else None
         self.sem = asyncio.Semaphore(4)
 
@@ -511,6 +513,17 @@ class Engine:
         except Exception:
             log.exception('shadow paper trade failed for %s', c['mint'])
 
+    async def _scan_guarded(self, now):
+        self.scanner.running = True
+        try:
+            n = await self.scanner.step(now, await self.market.sol_usd())
+            if n:
+                log.info('scanner paper: %d new simulated trades (%d coins replayed so far)', n, self.scanner.coins_checked)
+        except Exception:
+            log.exception('scanner paper failed')
+        finally:
+            self.scanner.running = False
+
     async def _hot_outcomes_guarded(self, now):
         try:
             await self.update_hot_outcomes(now)
@@ -519,7 +532,7 @@ class Engine:
 
     # ---------- loop ----------
     async def run(self):
-        last_outcomes = last_adopt = last_hot = last_quotes = last_runners = 0.0
+        last_outcomes = last_adopt = last_hot = last_quotes = last_runners = last_scan = 0.0
         while True:
             try:
                 now = time.time()
@@ -536,6 +549,8 @@ class Engine:
                     last_runners = now; asyncio.create_task(self._runners_guarded(now))
                 if now - last_quotes >= 30:
                     last_quotes = now; asyncio.create_task(self._quotes_guarded(now))
+                if self.scanner and self.market and now - last_scan >= 60 and not self.scanner.running:
+                    last_scan = now; asyncio.create_task(self._scan_guarded(now))
                 if now - last_adopt > 30:
                     last_adopt = now; asyncio.create_task(self._adopt_guarded(now))
                 if now - last_outcomes > 60:

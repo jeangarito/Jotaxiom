@@ -98,6 +98,18 @@ then, the pump.fun fee is paid both ways plus a network cost, and a 0.5 SOL posi
 migrates while held is sold at its last curve price. Results by strategy and group (safe, unsafe, bundled, 40+ buyers, 15+ SOL net):
 `GET /api/shadow?hours=168` (admin key), or on the server, read-only: `python -m narrative_alerts.shadow 168 narrative_alerts.sqlite`.
 The rules are fixed on purpose; only a positive average over a full week would justify building a real paper bot.
+Result after a week (Dec 15–21 2026, ~23,000 simulated trades): every rule and group lost, so it is off by default now
+(`SHADOW_PAPER=true` turns it back on).
+
+### Scanner paper trading (Terminal-style rules on every coin)
+
+Also no orders and no wallet. Every coin whose launch the feed saw is replayed once, about 2 hours after launch: within its first
+hour, with the top 10 holders at 40% or less and the launch bundle at 40% or less, once its market cap is $5,000 or more and the
+last minute brought $1,000+ of buys with more buys than sells, it buys 1 SOL. It holds while buyers beat sellers over 30 s, sells
+half the first time sellers win, the rest the next time (or at -30%, after an hour, or at migration), and adds 0.5 SOL once if a
+3+ SOL buy comes in while in profit. Coins paired with USDC, a stock or another coin count too (converted to SOL). Same honest
+fills as the shadow paper. Results by group (SOL or other pair; X found, no X, never checked): `GET /api/scan?hours=24` (admin key)
+or `python -m narrative_alerts.scanner 24 narrative_alerts.sqlite`. All rules are `SCAN_*` settings.
 
 ### Still climbing (📈, in the Hot tab)
 

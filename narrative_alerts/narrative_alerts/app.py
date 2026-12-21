@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .clients import key_hash, new_key, view as client_view
 from .config import Config
 from .db import DB
-from . import shadow as shadow_mod
+from . import shadow as shadow_mod, scanner as scanner_mod
 from .gmgn import ipv4_client
 from .tiers import INFO, ORDER, TIERS
 
@@ -202,6 +202,12 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
         admin(req)
         hours = max(1, min(hours, 24 * 30))
         return {'hours': hours, **shadow_mod.report(db.shadow_trades(time.time() - hours * 3600))}
+
+    @app.get('/api/scan')
+    async def scan_results(req: Request, hours: int = 24):
+        admin(req)
+        hours = max(1, min(hours, 24 * 30))
+        return {'hours': hours, **scanner_mod.report(db.scan_trades(time.time() - hours * 3600))}
 
     @app.get('/api/me')
     async def me(req: Request):

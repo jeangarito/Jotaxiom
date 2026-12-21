@@ -89,7 +89,7 @@ class EngineShadowTest(unittest.TestCase):
         HotBoard(cfg(hot_enter_buyers=12, hot_enter_net_sol=3), store, db).update(now)
         p = trades['papita'][-1]['price']
         trades['papita'] += [tr(now + 600, p * 2.1), tr(now + 3000, p * 1.1, 'sell')]
-        e = Engine(cfg(), store, db, None, FakeX(), FakeJudge(50), FakeNotifier(), FakeMarket({}))
+        e = Engine(cfg(shadow=True), store, db, None, FakeX(), FakeJudge(50), FakeNotifier(), FakeMarket({}))
         asyncio.run(e.update_hot_outcomes(time.time()))
         asyncio.run(e.update_hot_outcomes(time.time()))               # already final: not simulated again
         rows = db.shadow_trades(0)
@@ -106,7 +106,7 @@ class EngineShadowTest(unittest.TestCase):
         store = FakeStore({'papita': now - 800}, trades, {'papita': {'symbol': 'PAPITA', 'creator': 'DEV'}})
         db = DB(os.path.join(tempfile.mkdtemp(), 'sh2.sqlite'))
         HotBoard(cfg(hot_enter_buyers=12, hot_enter_net_sol=3), store, db).update(now)
-        e = Engine(cfg(), store, db, None, FakeX(), FakeJudge(50), FakeNotifier(), FakeMarket({}))
+        e = Engine(cfg(shadow=True), store, db, None, FakeX(), FakeJudge(50), FakeNotifier(), FakeMarket({}))
         asyncio.run(e.update_hot_outcomes(time.time()))
         self.assertEqual(db.shadow_trades(0), [])
 

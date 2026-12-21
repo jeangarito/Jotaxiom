@@ -26,6 +26,8 @@ class DB:
         CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
         CREATE TABLE IF NOT EXISTS shadow_trades (mint TEXT PRIMARY KEY, entered_t REAL, safe INTEGER, groups TEXT, results TEXT);
         CREATE INDEX IF NOT EXISTS shadow_trades_t ON shadow_trades(entered_t);
+        CREATE TABLE IF NOT EXISTS scan_trades (mint TEXT PRIMARY KEY, entry_t REAL, groups TEXT, result TEXT);
+        CREATE INDEX IF NOT EXISTS scan_trades_t ON scan_trades(entry_t);
         ''')
 
         for table, col in (('discord_posts', 'long_peak_usd REAL'), ('discord_posts', 'long_peak_t REAL')):   # best price within N days
@@ -157,6 +159,15 @@ class DB:
         return [{'mint': r[0], 'entered_t': r[1], 'safe': bool(r[2]), 'groups': json.loads(r[3]), 'results': json.loads(r[4])}
                 for r in self._q('SELECT mint, entered_t, safe, groups, results FROM shadow_trades WHERE entered_t > ? ORDER BY entered_t',
                                  (since,))]
+
+    # scanner paper trading: the owner's Terminal rules on every coin (scanner.py)
+    def add_scan(self, mint, entry_t, groups, result):
+        self._q('INSERT OR IGNORE INTO scan_trades (mint, entry_t, groups, result) VALUES (?,?,?,?)',
+                (mint, entry_t, json.dumps(groups), json.dumps(result)))
+
+    def scan_trades(self, since):
+        return [{'mint': r[0], 'entry_t': r[1], 'groups': json.loads(r[2]), 'result': json.loads(r[3])}
+                for r in self._q('SELECT mint, entry_t, groups, result FROM scan_trades WHERE entry_t > ? ORDER BY entry_t', (since,))]
 
     def set_hot_outcome(self, call_id, outcome):
         self._q('UPDATE hot_calls SET outcome = ? WHERE id = ?', (json.dumps(outcome), call_id))
