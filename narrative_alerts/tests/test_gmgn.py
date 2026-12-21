@@ -24,6 +24,21 @@ class FakeClient:
         self.calls.append((url, kw)); return Resp(self.status, self.body)
 
 
+class FlakyClient(FakeClient):
+    """401 on the first call, then the normal answer (what an IPv6 connection followed by an IPv4 one looks like)."""
+    async def get(self, url, **kw):
+        self.calls.append((url, kw)); return Resp(401 if len(self.calls) == 1 else 200, self.body)
+
+
+class RetryTest(unittest.TestCase):
+    def test_one_401_is_retried(self):
+        c = FlakyClient(); out = asyncio.run(GMGN(c, 'k').token('M', 1.0))
+        self.assertEqual(len(c.calls), 2); self.assertIsNotNone(out)
+
+    def test_two_401_give_up(self):
+        c = FakeClient(401, {}); self.assertIsNone(asyncio.run(GMGN(c, 'k').token('M', 1.0))); self.assertEqual(len(c.calls), 2)
+
+
 class XFromTest(unittest.TestCase):
     def test_forms(self):
         self.assertEqual(x_from('DeadManRolln'), {'kind': 'profile', 'user': 'DeadManRolln', 'url': 'https://x.com/DeadManRolln'})

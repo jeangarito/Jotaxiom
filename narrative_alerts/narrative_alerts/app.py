@@ -9,6 +9,7 @@ from .clients import key_hash, new_key, view as client_view
 from .config import Config
 from .db import DB
 from . import shadow as shadow_mod
+from .gmgn import ipv4_client
 from .tiers import INFO, ORDER, TIERS
 
 STATIC = os.path.join(os.path.dirname(__file__), 'static')
@@ -282,7 +283,7 @@ async def run(cfg: Config):
     store = LiveStore(creators_path=os.path.splitext(cfg.db_path)[0] + '_creators.sqlite')
     market = Market(client)
     engine = Engine(cfg, store, db, client, XSource(client, cfg.fxtwitter_base, cfg.x_bearer_token), NarrativeJudge(cfg.anthropic_model, cfg.anthropic_effort),
-                    notifier, market)
+                    notifier, market, gmgn_client=ipv4_client() if cfg.gmgn_api_key else None)
     app = create_app(cfg, db, notifier, store, market, engine.hot, engine.runners)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level='warning'))
     log.info('web app on http://%s:%s | pump.fun via %s | model %s | alerts from tier %s', cfg.host, cfg.port, cfg.ws_url.split('?')[0],

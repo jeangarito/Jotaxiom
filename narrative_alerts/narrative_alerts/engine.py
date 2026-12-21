@@ -30,13 +30,13 @@ def combine(story: float, eng: float | None, narrative: dict, cfg) -> float:
 
 
 class Engine:
-    def __init__(self, cfg, store, db, client, xsource, judge, notifier, market=None):
+    def __init__(self, cfg, store, db, client, xsource, judge, notifier, market=None, gmgn_client=None):
         self.quote_dec_tried = {}
         self.quote_jumps = {}       # quote mint -> (new SOL price, times seen in a row): a big jump waits to be confirmed
         self.cfg, self.store, self.db, self.c, self.x, self.judge, self.notify = cfg, store, db, client, xsource, judge, notifier
         self.market = market        # SOL/USD, kept with each check so market caps can be shown in dollars
         self.meta_cache: dict[str, dict | None] = {}
-        self.gmgn = GMGN(client, cfg.gmgn_api_key, cfg.gmgn_url) if getattr(cfg, 'gmgn_api_key', '') else None
+        self.gmgn = GMGN(gmgn_client or client, cfg.gmgn_api_key, cfg.gmgn_url) if getattr(cfg, 'gmgn_api_key', '') else None
         self.names = collections.deque(); self._seen_names = set()   # (t, name, symbol) of launches, last 24 h
         self.claude_calls = collections.deque()
         self.x_posts: dict[str, dict[str, float]] = {}    # X post id -> {mint: first seen}, last 24 h

@@ -2,6 +2,7 @@
 X later (for example through a paid DexScreener profile update), and GMGN picks it up. Needs GMGN_API_KEY; only the read
 key is used, never a trading key. A few other GMGN measures are kept with the evaluation, to measure later whether they help."""
 import logging, re, time, uuid
+import httpx
 from .metadata import parse_x_link
 
 log = logging.getLogger('gmgn')
@@ -30,6 +31,12 @@ def _num(v):
         return None
 
 
+def ipv4_client() -> httpx.AsyncClient:
+    """GMGN's API answers only over IPv4; over IPv6 it returns 401. A server with both picks either one per connection, which
+    gave intermittent 401s: this client binds to an IPv4 address, so it never connects over IPv6."""
+    return httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(local_address='0.0.0.0', retries=1))
+
+
 class GMGN:
     def __init__(self, client, key: str, url: str = 'https://openapi.gmgn.ai', ttl_s: float = 600, timeout_s: float = 8):
         self.c, self.key, self.url, self.ttl, self.timeout = client, key, url.rstrip('/'), ttl_s, timeout_s
@@ -49,9 +56,9 @@ class GMGN:
             return hit[1]
         out = None
         try:
-            r = await self.c.get(f'{self.url}/v1/token/info', timeout=self.timeout,
-                                 params={'chain': 'sol', 'address': mint, 'timestamp': int(now), 'client_id': str(uuid.uuid4())},
-                                 headers={'X-APIKEY': self.key, 'User-Agent': 'narrative-alerts'})
+            r = await self._get(mint, now)
+            if r.status_code == 401:          # an occasional 401 with a good key: ask once more before giving up
+                r = await self._get(mint, now)
             if r.status_code != 200:
                 self._error(f'HTTP {r.status_code}')
             else:
@@ -72,7 +79,11 @@ class GMGN:
                 self.cache.pop(k, None)
         return out
 
+    async def _get(self, mint, now):
+        return await self.c.get(f'{self.url}/v1/token/info', timeout=self.timeout,
+                                params={'chain': 'sol', 'address': mint, 'timestamp': int(now), 'client_id': str(uuid.uuid4())},
+                                headers={'X-APIKEY': self.key, 'User-Agent': 'narrative-alerts'})
+
     def _error(self, what):
-        if what != self.last_error:         # log each kind of failure once, not on every coin
-            log.warning('GMGN token info failed: %s', what)
+        log.warning('GMGN token info failed: %s', what)     # every failure, so the daily count is the real one
         self.last_error = what
