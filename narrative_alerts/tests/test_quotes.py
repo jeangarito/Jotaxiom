@@ -78,6 +78,46 @@ class QuoteTest(unittest.TestCase):
         self.assertEqual(st.quotes[P]['symbol'], 'BABY'); self.assertAlmostEqual(st.quotes[P]['sol'], 4e-8)
         self.assertTrue(all(x['sol_curve'] for x in st.trades[M2]))
 
+    def test_quote_price_jump_waits_for_confirmation(self):
+        # $Hype / $PERPBALL (paired with HYPE): one bad reading of HYPE's price turned a dead coin into 7,830x
+        now = time.time(); st = store_with(quote_trades(now - 300), now - 300)
+        st.set_quote(Q, 'SPCX', 6, 2.5, 'SpaceX - Backpack Securities')
+        price = {'usd': 145.0}
+
+        class JumpyMarket(FakeMarket):
+            async def quotes_usd(self, mints): return {Q: (price['usd'], 'SPCX', 'SpaceX')}
+        e = Engine(cfg(), st, DB(os.path.join(tempfile.mkdtemp(), 'j.sqlite')), None, FakeX(), FakeJudge(90), FakeNotifier(), JumpyMarket())
+        price['usd'] = 145.0 * 7830
+        for _ in range(2):
+            asyncio.run(e.refresh_quotes(now))
+            self.assertAlmostEqual(st.quotes[Q]['sol'], 2.5)          # ignored
+        price['usd'] = 145.0 * 1.5                                    # back to normal: a normal move is used at once
+        asyncio.run(e.refresh_quotes(now))
+        self.assertAlmostEqual(st.quotes[Q]['sol'], 145 * 1.5 / 58)
+        self.assertEqual(e.quote_jumps, {})
+        price['usd'] = 145.0 * 10                                     # a real 6x move, seen three times in a row: used
+        for i in range(3):
+            asyncio.run(e.refresh_quotes(now))
+        self.assertAlmostEqual(st.quotes[Q]['sol'], 1450 / 58)
+
+    def test_fallback_needs_a_coin_seen_launched(self):
+        # an established token (HYPE, WBTC) that DexScreener missed this time is never priced from trades filed under its mint
+        now = time.time(); st = store_with(quote_trades(now - 300), now - 300)
+        H = 'Hype1111111111111111111111111111111111111111'
+        st.trades[H] = [{'t': now, 'wallet': 'w', 'side': 'buy', 'sol': 1.0, 'tokens': 1e6, 'price': 0.5, 'sol_curve': True}]
+        st.trades[M] = [{**x, 'q': H, 'sol': 0.0, 'price': 0.0, 'sol_curve': False} for x in quote_trades(now - 300, 5)]
+        st.quote_seen.clear(); st.quote_seen[H] = now
+
+        async def decimals(client, url, mint): return 9
+        old = eng.onchain.mint_decimals; eng.onchain.mint_decimals = decimals
+        try:
+            e = Engine(cfg(), st, DB(os.path.join(tempfile.mkdtemp(), 'f.sqlite')), None, FakeX(), FakeJudge(90), FakeNotifier(), FakeMarket())
+            asyncio.run(e.refresh_quotes(now))
+        finally:
+            eng.onchain.mint_decimals = old
+        self.assertIsNone(st.quotes[H]['sol'])                        # waits unpriced instead
+        self.assertFalse(any(x['sol_curve'] for x in st.trades[M]))
+
 
 class QuoteEngineTest(unittest.TestCase):
     def test_rated_and_alerted_with_quote(self):

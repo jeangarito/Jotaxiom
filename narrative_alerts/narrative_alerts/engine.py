@@ -32,6 +32,7 @@ def combine(story: float, eng: float | None, narrative: dict, cfg) -> float:
 class Engine:
     def __init__(self, cfg, store, db, client, xsource, judge, notifier, market=None):
         self.quote_dec_tried = {}
+        self.quote_jumps = {}       # quote mint -> (new SOL price, times seen in a row): a big jump waits to be confirmed
         self.cfg, self.store, self.db, self.c, self.x, self.judge, self.notify = cfg, store, db, client, xsource, judge, notifier
         self.market = market        # SOL/USD, kept with each check so market caps can be shown in dollars
         self.meta_cache: dict[str, dict | None] = {}
@@ -375,13 +376,37 @@ class Engine:
             if not usd and sol:      # a fresh pump.fun coin used as quote, unknown to DexScreener: its price on its own curve
                 with self.store.lock:
                     Lq = self.store.trades.get(q) or []; mq = self.store.meta.get(q) or {}
-                    if Lq and Lq[-1]['price'] > 0 and Lq[-1].get('sol_curve', True) and not Lq[-1].get('q'):
+                    # only a coin we saw launched on pump.fun: trades filed under an established token's mint are not its price
+                    if mq and Lq and Lq[-1]['price'] > 0 and Lq[-1].get('sol_curve', True) and not Lq[-1].get('q'):
                         usd, symbol, name = Lq[-1]['price'] * sol, mq.get('symbol'), mq.get('name')
             if usd and sol:
+                if not self._quote_price_ok(q, usd / sol, info.get('sol'), symbol or info.get('symbol')):
+                    continue
                 self.store.set_quote(q, symbol or info.get('symbol'), dec, usd / sol, name or info.get('name'))
             elif not info:
                 self.store.set_quote(q, symbol, dec, None, name)        # price not found yet: its coins' trades wait unpriced
                 log.info('no price yet for quote token %s', q)
+
+    QUOTE_JUMP_X = 3.0          # a quote token's SOL price moving more than this between two checks (30 s) is suspect
+    QUOTE_JUMP_CONFIRM = 3      # ...and is used only once the same new level is seen this many times in a row
+
+    def _quote_price_ok(self, q, new, old, symbol):
+        """Guards the SOL price of a quote token (HYPE, WBTC, a stock...). Every trade of the coins paired with it is converted at
+        this price, so one bad reading (a thin or fake pool, a stale feed) turns a dead coin into a 7,000x on the Hot board and
+        in the results. A jump beyond QUOTE_JUMP_X waits until the same level comes back QUOTE_JUMP_CONFIRM times in a row."""
+        if not old or 1 / self.QUOTE_JUMP_X <= new / old <= self.QUOTE_JUMP_X:
+            self.quote_jumps.pop(q, None)
+            return True
+        prev = self.quote_jumps.get(q)
+        n = prev[1] + 1 if prev and 0.8 <= new / prev[0] <= 1.25 else 1
+        if n >= self.QUOTE_JUMP_CONFIRM:
+            self.quote_jumps.pop(q, None)
+            log.warning('quote %s (%s) price moved %.4g -> %.4g SOL, confirmed %d times: using it', q, symbol, old, new, n)
+            return True
+        self.quote_jumps[q] = (new, n)
+        log.warning('quote %s (%s) price jump %.4g -> %.4g SOL (%.0fx) ignored for now (%d/%d)', q, symbol, old, new,
+                    max(new / old, old / new), n, self.QUOTE_JUMP_CONFIRM)
+        return False
 
     async def _discord_guarded(self, now):
         dc = getattr(self.notify, 'discord', None)
