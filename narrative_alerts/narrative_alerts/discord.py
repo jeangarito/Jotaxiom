@@ -4,7 +4,7 @@ so the channel is an honest track record. Needs only DISCORD_WEBHOOK_URL (no bot
 import json, logging, time
 import httpx
 from .safety import safety_line, dev_dumped, DEV_DUMP_LINE, same_name_line
-from .tiers import INFO
+from .tiers import INFO, at_least
 
 log = logging.getLogger('discord')
 RESULT_AFTER_S = 3600
@@ -132,7 +132,7 @@ class Discord:
             try: markets = await market.tokens_many([p['mint'] for p in runners])
             except Exception: markets = {}
         for p in open_:
-            res = None
+            res = None; tier = None
             if p['kind'] == 'runner':
                 mc = (markets.get(p['mint']) or {}).get('mc_usd')
                 if mc:
@@ -148,13 +148,14 @@ class Discord:
                 ev = self.db.eval_by_id(int(p['key'].split(':')[1]))
                 o = (ev or {}).get('outcome') or {}
                 sol = ((ev or {}).get('data') or {}).get('sol_usd')
+                tier = (ev or {}).get('tier')
                 if o.get('final'):
                     res = {'now_x': o['now_x'], 'peak_x': o['peak_x'],
                            'from': o['mc_at_rating_sol'] * sol if sol else None, 'now': o['mc_now_sol'] * sol if sol else None}
                 elif now - p['t'] > RESULT_AFTER_S + 3 * 3600:
                     res = {'unknown': True}
             if res is not None:
-                await self._publish(p, res)
+                await self._publish(p, res, tier)
 
     def recap(self, since, until):
         """Every call made in [since, until) with its 1-hour result: the honest tally next to the highlights."""
@@ -294,7 +295,10 @@ class Discord:
         ok = await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [e]}, url=self.board_url) is not None
         log.info('discord %s leaderboard: %s', label, 'ok' if ok else 'FAILED')
 
-    async def _publish(self, p, res):
+    async def _publish(self, p, res, tier=None):
+        """Writes the 1-hour result on the call's post. A separate result message is added for Still climbing calls and for
+        narrative calls of DISCORD_RESULT_MSG_MIN_TIER or better; lower tiers only get their post edited (dozens a day would
+        bury the live calls)."""
         if res.get('unknown'):
             line, color = 'No market data after 1 hour.', GREY
         else:
@@ -309,7 +313,9 @@ class Discord:
             embed['color'] = color
             await self.edit(p['msg_id'], embed)
         what = 'Still climbing call' if p['kind'] == 'runner' else 'Narrative call'
-        await self._send('POST', '', {'username': self.cfg.discord_username, 'content': f"{emoji} 1h result · {what} {p['label']}: {line}"})
+        loud = p['kind'] != 'call' or not tier or at_least(tier, getattr(self.cfg, 'discord_result_msg_min_tier', 'very_bad'))
+        if loud:
+            await self._send('POST', '', {'username': self.cfg.discord_username, 'content': f"{emoji} 1h result · {what} {p['label']}: {line}"})
         if self.free_url and not res.get('unknown') and res['peak_x'] >= self.cfg.discord_free_min_x:     # highlights only
             called = time.strftime('%H:%M UTC', time.gmtime(p['t']))
             await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [{

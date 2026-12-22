@@ -22,8 +22,8 @@ class FakeMarket:
     async def tokens_many(self, mints): return {m: self.mk[m] for m in mints if m in self.mk}
 
 
-def rated(db, t, mint='M1', sym='CLOWN'):
-    row = {'mint': mint, 'symbol': sym, 'name': 'Clown Court', 'created_t': t - 300, 'evaluated_t': t, 'status': 'rated', 'tier': 'high',
+def rated(db, t, mint='M1', sym='CLOWN', tier='high'):
+    row = {'mint': mint, 'symbol': sym, 'name': 'Clown Court', 'created_t': t - 300, 'evaluated_t': t, 'status': 'rated', 'tier': tier,
            'score': 72.0, 'safety_passed': True, 'sol_usd': 50.0,
            'data': {'narrative': {'summary': 'Satire of a viral moment'}, 'safety': {'metrics': {'mc_sol': 100, 'unique_buyers': 40, 'top10_pct': 18}},
                     'x': {'kind': 'tweet', 'url': 'https://x.com/a/status/1', 'author': {'handle': 'a'}, 'views': 40000, 'likes': 900}}}
@@ -52,6 +52,16 @@ class DiscordTest(unittest.TestCase):
         self.assertIn('🔴 Peak **2.5x** · after 1 hour **0.8x** ($5.0k → $4.0k)', json.dumps(b1['embeds'][0], ensure_ascii=False))
         self.assertEqual(m2, 'POST'); self.assertIn('1h result · Narrative call $CLOWN', b2['content'])
         asyncio.run(self.d.results(now + 60)); self.assertEqual(len(self.fake.reqs), 3)  # published once
+
+    def test_lower_tier_call_result_only_edits_the_post(self):
+        # with the paid channel taking calls from the first rating, low-tier results edit the post without a second message
+        now = time.time(); row = rated(self.db, now - 4000, tier='low')
+        asyncio.run(self.d.call(row))
+        self.db.set_outcome(row['id'], {'mc_at_rating_sol': 100, 'peak_mc_1h_sol': 150, 'mc_now_sol': 120, 'peak_x': 1.5, 'now_x': 1.2,
+                                        'trough_x': 0.9, 'minutes': 60, 'final': True})
+        asyncio.run(self.d.results(now))
+        self.assertEqual([m for m, _u, _b in self.fake.reqs], ['POST', 'PATCH'])
+        self.assertIn('🟢 Peak **1.5x**', json.dumps(self.fake.reqs[1][2]['embeds'][0], ensure_ascii=False))
 
     def test_runner_peak_and_result(self):
         mk = FakeMarket(); t0 = time.time()

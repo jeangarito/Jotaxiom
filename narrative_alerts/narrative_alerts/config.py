@@ -162,6 +162,8 @@ class Config:
     discord_track_days: float = field(default_factory=lambda: _f('DISCORD_TRACK_DAYS', 7))     # best price measured this long after a call
     discord_username: str = field(default_factory=lambda: _s('DISCORD_USERNAME', 'Narrative Alerts'))
     discord_calls_min_tier: str = field(default_factory=lambda: _s('DISCORD_CALLS_MIN_TIER', 'high'))
+    # a separate '1h result' message only for narrative calls this good or better (lower ones: the post itself is edited)
+    discord_result_msg_min_tier: str = field(default_factory=lambda: _s('DISCORD_RESULT_MSG_MIN_TIER', 'high'))
     discord_runners: bool = field(default_factory=lambda: _b('DISCORD_RUNNERS', True))
     telegram_commands: bool = field(default_factory=lambda: _b('TELEGRAM_COMMANDS', True))
     vapid_public_key: str = field(default_factory=lambda: _s('VAPID_PUBLIC_KEY'))
