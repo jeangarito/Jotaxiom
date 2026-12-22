@@ -1,6 +1,6 @@
 """Prices in dollars: SOL/USD (to show market caps as "$10.2k" instead of SOL) and a token's market right now (DexScreener),
 for tokens the live feed no longer holds or that moved to PumpSwap. Everything is cached and every failure returns None."""
-import logging, time
+import asyncio, logging, statistics, time
 
 log = logging.getLogger('market')
 
@@ -10,6 +10,12 @@ SOL_SOURCES = (
     ('https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT', lambda j: j['price']),
 )
 DEXSCREENER = 'https://api.dexscreener.com/tokens/v1/solana/{mint}'
+DEXSCREENER_PAIRS = 'https://api.dexscreener.com/token-pairs/v1/solana/{mint}'
+WSOL = 'So11111111111111111111111111111111111111112'
+# pairs quoted in these give a token's real dollar price. A pool against some other token can show any price: on Dec 22 2026
+# DexScreener's top pair for HYPE was HYPE/MET at $323,161 (real price ~$64) with "$112k" of liquidity, and it turned dead
+# coins paired with HYPE into 7,000x moves.
+REFERENCE_QUOTES = {WSOL, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'}
 
 
 def parse_dexscreener(pairs, mint):
@@ -19,6 +25,8 @@ def parse_dexscreener(pairs, mint):
     mine = [p for p in pairs if isinstance(p, dict) and (p.get('baseToken') or {}).get('address') == mint]
     if not mine:
         return None
+    ref = [p for p in mine if (p.get('quoteToken') or {}).get('address') in REFERENCE_QUOTES]
+    mine = ref or mine                   # a pool against SOL or a dollar coin when there is one: other pools can show any price
     p = max(mine, key=lambda p: float((p.get('liquidity') or {}).get('usd') or 0))
     num = lambda v: float(v) if v not in (None, '') else None
     dex = p.get('dexId') or ''
@@ -52,6 +60,7 @@ class Market:
         self.c, self.sol_ttl, self.token_ttl = client, sol_ttl, token_ttl
         self._sol, self._sol_t = None, 0.0
         self._tok: dict[str, tuple[float, dict | None]] = {}
+        self._ref: dict[str, tuple[float, float | None]] = {}
 
     async def sol_usd(self):
         if self._sol and time.time() - self._sol_t < self.sol_ttl:
@@ -86,17 +95,63 @@ class Market:
 
     async def quotes_usd(self, mints):
         """mint -> (dollar price, symbol, name) for the tokens pump.fun coins are paired with instead of SOL (USDC, tokenized
-        stocks, other coins). One DexScreener call per 30 tokens; tokens it does not know are left out."""
+        stocks, other coins). DexScreener's batch call says which tokens it knows; the price of each of those comes from ALL its
+        pairs against SOL, USDC or USDT with real liquidity (median of the deepest few), never from a pool against some other
+        token. Tokens it does not know are left out."""
         out, rest = {}, []
         for m in dict.fromkeys(mints):
             if m in STABLE_USD:
                 out[m] = (1.0, STABLE_USD[m], STABLE_USD[m])
             else:
                 rest.append(m)
-        for m, t in (await self.tokens_many(rest)).items():
-            if t.get('price_usd'):
-                out[m] = (t['price_usd'], t.get('symbol'), t.get('name'))
+        known = await self.tokens_many(rest)
+        sem = asyncio.Semaphore(6)
+
+        async def one(m, t):
+            async with sem:
+                usd = await self.reference_price(m)
+            if usd:
+                out[m] = (usd, t.get('symbol'), t.get('name'))
+        await asyncio.gather(*(one(m, t) for m, t in known.items()))
         return out
+
+    async def reference_price(self, mint, min_liq_usd=5000.0, ttl=300.0):
+        """Dollar price of a token from its pairs against SOL, USDC or USDT (median of the up to 5 deepest with at least
+        min_liq_usd), or None. Cached ttl seconds."""
+        hit = self._ref.get(mint)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        price = None
+        try:
+            r = await self.c.get(DEXSCREENER_PAIRS.format(mint=mint), timeout=8)
+            pairs = r.json() if r.status_code == 200 else None
+        except Exception as e:
+            log.debug('DexScreener pairs of %s failed: %s', mint, e); pairs = None
+        if isinstance(pairs, dict):
+            pairs = pairs.get('pairs')
+        if isinstance(pairs, list):
+            good = []
+            for p in pairs:
+                if not isinstance(p, dict) or (p.get('baseToken') or {}).get('address') != mint:
+                    continue
+                if (p.get('quoteToken') or {}).get('address') not in REFERENCE_QUOTES:
+                    continue
+                try:
+                    liq, usd = float((p.get('liquidity') or {}).get('usd') or 0), float(p.get('priceUsd') or 0)
+                except (TypeError, ValueError):
+                    continue
+                if liq >= min_liq_usd and usd > 0:
+                    good.append((liq, usd))
+            if good:
+                price = statistics.median(u for _l, u in sorted(good, reverse=True)[:5])
+        if pairs is not None or hit is None:      # a failed call keeps the last good price until the next try
+            self._ref[mint] = (time.time(), price)
+        if len(self._ref) > 3000:
+            for k in list(self._ref)[:1000]:
+                self._ref.pop(k, None)
+        if pairs is None and hit:
+            return hit[1]
+        return price
 
     async def token(self, mint):
         hit = self._tok.get(mint)
