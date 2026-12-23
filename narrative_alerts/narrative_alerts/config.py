@@ -175,7 +175,7 @@ class Config:
     mc_alert_recheck_s: float = field(default_factory=lambda: _f('MC_ALERT_RECHECK_SEC', 30))    # a coin failing safety is checked again
     mc_alert_discord: bool = field(default_factory=lambda: _b('MC_ALERT_DISCORD', True))         # paid channel
     mc_alert_telegram: bool = field(default_factory=lambda: _b('MC_ALERT_TELEGRAM', False))      # every Telegram chat (can be many a day)
-    discord_free_mc_min_x: float = field(default_factory=lambda: _f('DISCORD_FREE_MC_MIN_X', 5))  # free channel highlight of a $5k alert
+    discord_free_mc_min_x: float = field(default_factory=lambda: _f('DISCORD_FREE_MC_MIN_X', 2))  # free channel: $5k alerts that peaked this high in 1 h
     telegram_commands: bool = field(default_factory=lambda: _b('TELEGRAM_COMMANDS', True))
     vapid_public_key: str = field(default_factory=lambda: _s('VAPID_PUBLIC_KEY'))
     vapid_private_key: str = field(default_factory=lambda: _s('VAPID_PRIVATE_KEY'))

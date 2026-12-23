@@ -80,7 +80,8 @@ class Fake:
 class DiscordMcTest(unittest.TestCase):
     def test_post_then_quiet_result_and_no_duplicate_narrative_call(self):
         db = DB(os.path.join(tempfile.mkdtemp(), 'd.sqlite')); fake = Fake()
-        d = Discord(cfg(discord_webhook_url='https://discord.com/api/webhooks/1/a', discord_recap_hour_utc=24), db,
+        d = Discord(cfg(discord_webhook_url='https://discord.com/api/webhooks/1/a', discord_free_webhook_url='https://discord.com/api/webhooks/2/f',
+                        discord_recap_hour_utc=24), db,
                     httpx.AsyncClient(transport=httpx.MockTransport(fake)))
         now = time.time()
         i = {'mint': 'M1', 'symbol': 'PEPE', 't': now - 4000, 'mc_usd': 5200, 'age_s': 150, 'buyers': 45, 'net_buy_sol_5m': 8.2,
@@ -92,9 +93,20 @@ class DiscordMcTest(unittest.TestCase):
         ev = {'mint': 'M1', 'id': 7, 'tier': 'regular', 'score': 50, 'evaluated_t': now, 'data': {}}
         self.assertIsNone(asyncio.run(d.call(ev)))                      # already posted as Buying now
         asyncio.run(d.results(now, Market({'M1': {'mc_usd': 10400}})))
-        methods = [m for m, _u, _b in fake.reqs]
-        self.assertEqual(methods, ['POST', 'PATCH'])                    # result edits the post, no extra message
+        methods = [(m, '/2/f' in u) for m, u, _b in fake.reqs]
+        # paid: the result edits the post, no extra message; free: the winner is posted (peaked 2x)
+        self.assertEqual(methods, [('POST', False), ('PATCH', False), ('POST', True)])
         self.assertIn('Peak **2.0x**', json.dumps(fake.reqs[1][2], ensure_ascii=False))
+        self.assertIn('Buying now call $PEPE reached 2.0x', json.dumps(fake.reqs[2][2], ensure_ascii=False))
+
+    def test_free_channel_skips_coins_that_did_not_go_up(self):
+        db = DB(os.path.join(tempfile.mkdtemp(), 'd.sqlite')); fake = Fake()
+        d = Discord(cfg(discord_webhook_url='https://discord.com/api/webhooks/1/a', discord_free_webhook_url='https://discord.com/api/webhooks/2/f',
+                        discord_recap_hour_utc=24), db, httpx.AsyncClient(transport=httpx.MockTransport(fake)))
+        now = time.time()
+        asyncio.run(d.mc_alert({'mint': 'M2', 'symbol': 'DUD', 't': now - 4000, 'mc_usd': 5000, 'risk': 'healthy'}))
+        asyncio.run(d.results(now, Market({'M2': {'mc_usd': 4000}})))
+        self.assertFalse(any('/2/f' in u for _m, u, _b in fake.reqs))
 
 
 class RunnersFromMcTest(unittest.TestCase):

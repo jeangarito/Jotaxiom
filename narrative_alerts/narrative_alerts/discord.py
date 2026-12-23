@@ -345,7 +345,7 @@ class Discord:
         loud = p['kind'] == 'runner' or (p['kind'] == 'call' and (not tier or at_least(tier, getattr(self.cfg, 'discord_result_msg_min_tier', 'very_bad'))))
         if loud:
             await self._send('POST', '', {'username': self.cfg.discord_username, 'content': f"{emoji} 1h result · {what} {p['label']}: {line}"})
-        free_x = getattr(self.cfg, 'discord_free_mc_min_x', 5) if p['kind'] == 'mc' else self.cfg.discord_free_min_x
+        free_x = getattr(self.cfg, 'discord_free_mc_min_x', 2) if p['kind'] == 'mc' else self.cfg.discord_free_min_x
         if self.free_url and not res.get('unknown') and res['peak_x'] >= free_x:     # highlights only
             called = time.strftime('%H:%M UTC', time.gmtime(p['t']))
             await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [{
