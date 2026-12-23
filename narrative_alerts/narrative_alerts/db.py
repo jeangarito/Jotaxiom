@@ -26,6 +26,8 @@ class DB:
         CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
         CREATE TABLE IF NOT EXISTS shadow_trades (mint TEXT PRIMARY KEY, entered_t REAL, safe INTEGER, groups TEXT, results TEXT);
         CREATE INDEX IF NOT EXISTS shadow_trades_t ON shadow_trades(entered_t);
+        CREATE TABLE IF NOT EXISTS mc_alerts (mint TEXT PRIMARY KEY, t REAL, mc_usd REAL, data TEXT);
+        CREATE INDEX IF NOT EXISTS mc_alerts_t ON mc_alerts(t);
         CREATE TABLE IF NOT EXISTS scan_trades (mint TEXT PRIMARY KEY, entry_t REAL, groups TEXT, result TEXT);
         CREATE INDEX IF NOT EXISTS scan_trades_t ON scan_trades(entry_t);
         ''')
@@ -159,6 +161,19 @@ class DB:
         return [{'mint': r[0], 'entered_t': r[1], 'safe': bool(r[2]), 'groups': json.loads(r[3]), 'results': json.loads(r[4])}
                 for r in self._q('SELECT mint, entered_t, safe, groups, results FROM shadow_trades WHERE entered_t > ? ORDER BY entered_t',
                                  (since,))]
+
+    # 'Buying now' alerts: one per coin, the first time it crossed MC_ALERT_USD with safety passed
+    def add_mc_alert(self, item) -> bool:
+        with self.lock:
+            cur = self.db.execute('INSERT OR IGNORE INTO mc_alerts (mint, t, mc_usd, data) VALUES (?,?,?,?)',
+                                  (item['mint'], item['t'], item.get('mc_usd'), json.dumps(item, ensure_ascii=False)))
+            return cur.rowcount > 0
+
+    def mc_alert_exists(self, mint):
+        return bool(self._q('SELECT 1 FROM mc_alerts WHERE mint = ?', (mint,)))
+
+    def mc_alerts_since(self, since):
+        return [json.loads(r[0]) for r in self._q('SELECT data FROM mc_alerts WHERE t > ? ORDER BY t', (since,))]
 
     # scanner paper trading: the owner's Terminal rules on every coin (scanner.py)
     def add_scan(self, mint, entry_t, groups, result):

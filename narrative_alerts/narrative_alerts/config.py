@@ -104,9 +104,12 @@ class Config:
     scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
 
     # anti-rug / anti-scam / fake volume (hard fails block the alert)
-    max_top10_pct: float = field(default_factory=lambda: _f('MAX_TOP10_PCT', 35))
+    max_top10_pct: float = field(default_factory=lambda: _f('MAX_TOP10_PCT', 45))
     max_dev_hold_pct: float = field(default_factory=lambda: _f('MAX_DEV_HOLD_PCT', 10))
-    max_bundle_pct: float = field(default_factory=lambda: _f('MAX_BUNDLE_PCT', 35))
+    max_bundle_pct: float = field(default_factory=lambda: _f('MAX_BUNDLE_PCT', 45))
+    # above these (up to the max): passes, but marked risky. Under them: healthy holders
+    risky_top10_pct: float = field(default_factory=lambda: _f('RISKY_TOP10_PCT', 35))
+    risky_bundle_pct: float = field(default_factory=lambda: _f('RISKY_BUNDLE_PCT', 35))
     max_creator_tokens_24h: int = field(default_factory=lambda: _i('MAX_CREATOR_TOKENS_24H', 3))
     max_creator_dumps: int = field(default_factory=lambda: _i('MAX_CREATOR_DUMPS', 2))
     max_top3_volume_share: float = field(default_factory=lambda: _f('MAX_TOP3_VOLUME_SHARE', 0.45))
@@ -165,6 +168,14 @@ class Config:
     # a separate '1h result' message only for narrative calls this good or better (lower ones: the post itself is edited)
     discord_result_msg_min_tier: str = field(default_factory=lambda: _s('DISCORD_RESULT_MSG_MIN_TIER', 'high'))
     discord_runners: bool = field(default_factory=lambda: _b('DISCORD_RUNNERS', True))
+    # 'Buying now' alerts (mc_alerts.py): every coin crossing MC_ALERT_USD within its first MC_ALERT_MAX_AGE_MIN that passes safety
+    mc_alerts: bool = field(default_factory=lambda: _b('MC_ALERTS', True))
+    mc_alert_usd: float = field(default_factory=lambda: _f('MC_ALERT_USD', 5000))
+    mc_alert_max_age_s: float = field(default_factory=lambda: _f('MC_ALERT_MAX_AGE_MIN', 60) * 60)
+    mc_alert_recheck_s: float = field(default_factory=lambda: _f('MC_ALERT_RECHECK_SEC', 30))    # a coin failing safety is checked again
+    mc_alert_discord: bool = field(default_factory=lambda: _b('MC_ALERT_DISCORD', True))         # paid channel
+    mc_alert_telegram: bool = field(default_factory=lambda: _b('MC_ALERT_TELEGRAM', False))      # every Telegram chat (can be many a day)
+    discord_free_mc_min_x: float = field(default_factory=lambda: _f('DISCORD_FREE_MC_MIN_X', 5))  # free channel highlight of a $5k alert
     telegram_commands: bool = field(default_factory=lambda: _b('TELEGRAM_COMMANDS', True))
     vapid_public_key: str = field(default_factory=lambda: _s('VAPID_PUBLIC_KEY'))
     vapid_private_key: str = field(default_factory=lambda: _s('VAPID_PRIVATE_KEY'))

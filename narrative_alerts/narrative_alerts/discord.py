@@ -8,7 +8,7 @@ from .tiers import INFO, at_least
 
 log = logging.getLogger('discord')
 RESULT_AFTER_S = 3600
-GREEN, RED, GREY = 0x22c55e, 0xef4444, 0x64748b
+GREEN, RED, GREY, AMBER = 0x22c55e, 0xef4444, 0x64748b, 0xf59e0b
 
 
 def _hex(c):
@@ -88,19 +88,48 @@ class Discord:
     def runner_embed(self, i):
         ch = i.get('change_pct') or {}; lp = i.get('launchpad')
         tier = INFO.get(i.get('tier') or '', {}).get('label')
-        fields = [{'name': 'Since scanned' if i.get('no_x_link') else 'Since rated', 'value': f"{i['x']}x ({usd(i.get('mc_at_rating_usd'))} → {usd(i.get('mc_usd'))})", 'inline': True},
+        fields = [{'name': 'Since the $5k alert' if i.get('from_mc_alert') else 'Since scanned' if i.get('no_x_link') else 'Since rated', 'value': f"{i['x']}x ({usd(i.get('mc_at_rating_usd'))} → {usd(i.get('mc_usd'))})", 'inline': True},
                   {'name': '1h', 'value': f"{ch['h1']:+.0f}%" if ch.get('h1') is not None else '?', 'inline': True},
                   {'name': 'Liquidity', 'value': usd(i.get('liquidity_usd')), 'inline': True},
                   {'name': 'Links', 'value': self._links(i['mint'], lp), 'inline': False},
                   {'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False}]
         return {'title': f"📈 Still climbing · ${i.get('symbol') or ''} — {i.get('name') or ''}"[:250],
-                'description': ('Not rated (no X link in the token), ' if i.get('no_x_link') else f'Rated {tier.lower()}, ' if tier else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else '') + (f'\n**{same_name_line(i)}**' if i.get('same_name') else ''),
+                'description': (f'Rated {tier.lower()}, ' if tier else 'Alerted as buying now at $5k, ' if i.get('from_mc_alert') else 'Not rated (no X link in the token), ' if i.get('no_x_link') else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else '') + (f'\n**{same_name_line(i)}**' if i.get('same_name') else ''),
                 'color': GREEN, 'fields': fields, 'footer': {'text': f"{i['mint']} · {safety_line(i)} · facts, not advice"},
                 'timestamp': _iso(time.time())}
+
+    def mc_alert_embed(self, i):
+        lp = i.get('launchpad'); q = i.get('quote') or {}
+        risky = i.get('risk') == 'risky'
+        holders = (f"⚠️ **Risky holders**: top 10 {i.get('top10_pct')}% · bundle {i.get('bundle_pct')}% (over 35%)" if risky else
+                   f"✅ **Healthy holders**: top 10 {i.get('top10_pct')}% · bundle {i.get('bundle_pct')}%")
+        tier = INFO.get(i.get('tier') or '', {})
+        desc = holders + (f"\n💱 Paired with {q.get('symbol') or 'a token'}, not SOL" if q.get('mint') else '') \
+            + (f"\n{tier['emoji']} Already rated: {tier['label'].lower()}" if tier else '') \
+            + '\nPeople are buying: it can keep going or dump. Your call.'
+        fields = [{'name': 'MC at alert', 'value': usd(i.get('mc_usd')), 'inline': True},
+                  {'name': 'Age', 'value': f"{int((i.get('age_s') or 0) // 60)} min", 'inline': True},
+                  {'name': 'Buyers', 'value': str(i.get('buyers') or '?'), 'inline': True},
+                  {'name': 'Net buying (5 min)', 'value': f"{i['net_buy_sol_5m']:+.1f} SOL" if i.get('net_buy_sol_5m') is not None else '?', 'inline': True},
+                  {'name': 'Links', 'value': self._links(i['mint'], lp), 'inline': False},
+                  {'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False}]
+        return {'title': f"🟢 Buying now · ${i.get('symbol') or ''} crossed {usd(self.cfg.mc_alert_usd)}"[:250], 'description': desc[:1500],
+                'color': AMBER if risky else GREEN, 'fields': fields,
+                'footer': {'text': f"{i['mint']} · ✅ safety checks passed · facts, not advice"}, 'timestamp': _iso(i.get('t') or time.time())}
+
+    async def mc_alert(self, i):
+        """A 'Buying now' alert: one post per coin. Its 1-hour result edits the post (no extra message: there are many a day)."""
+        if not self.enabled or not self.db.discord_new(f"mc:{i['mint']}"):
+            return None
+        embed = self.mc_alert_embed(i); msg = await self.post(embed)
+        self.db.discord_add(f"mc:{i['mint']}", 'mc', msg, i.get('t') or time.time(), i['mint'], i.get('mc_usd'), embed, f"${i.get('symbol') or ''}")
+        return msg
 
     async def call(self, ev):
         """A narrative alert. The market cap at the call is the one the 1-hour result is measured from (the bot's own rating)."""
         if not self.enabled or self.db.discord_has('call', ev['mint']):      # one call per token: re-ratings are not reposted
+            return None
+        if self.db.discord_has('mc', ev['mint']):      # already posted live as 'Buying now': one post per coin
             return None
         embed = self.call_embed(ev); msg = await self.post(embed)
         m = (ev['data'].get('safety') or {}).get('metrics') or {}; sol = ev.get('sol_usd') or ev['data'].get('sol_usd')
@@ -126,14 +155,14 @@ class Discord:
             self._track_t = now; await self.track(now, market)
         await self.leaderboards(now, market)
         open_ = self.db.discord_open()
-        runners = [p for p in open_ if p['kind'] == 'runner' and p['mc_usd']]
+        runners = [p for p in open_ if p['kind'] in ('runner', 'mc') and p['mc_usd']]
         markets = {}
         if runners and market:
             try: markets = await market.tokens_many([p['mint'] for p in runners])
             except Exception: markets = {}
         for p in open_:
             res = None; tier = None
-            if p['kind'] == 'runner':
+            if p['kind'] in ('runner', 'mc'):
                 mc = (markets.get(p['mint']) or {}).get('mc_usd')
                 if mc:
                     p['peak_usd'] = max(p['peak_usd'] or 0, mc); self.db.discord_peak(p['key'], p['peak_usd'], mc)
@@ -165,8 +194,8 @@ class Discord:
             return None
         up = [r for r in done if r['result']['now_x'] >= 1]; big = [r for r in done if r['result']['peak_x'] >= self.cfg.discord_free_min_x]
         best = max(done, key=lambda r: r['result']['peak_x'], default=None)
-        n_call = sum(r['kind'] == 'call' for r in rows); n_run = len(rows) - n_call
-        lines = [f"Calls: **{len(rows)}** ({n_call} narrative · {n_run} still climbing)",
+        n_call = sum(r['kind'] == 'call' for r in rows); n_mc = sum(r['kind'] == 'mc' for r in rows); n_run = len(rows) - n_call - n_mc
+        lines = [f"Calls: **{len(rows)}** ({n_mc} buying now · {n_call} narrative · {n_run} still climbing)",
                  f"🟢 Up after 1 hour: **{len(up)}** · 🔴 Down: **{len(done) - len(up)}**"
                  + (f" · ⚪ no data or pending: {len(rows) - len(done)}" if len(rows) > len(done) else ''),
                  f"🏆 Reached {self.cfg.discord_free_min_x:g}x or more: **{len(big)}**"
@@ -250,7 +279,7 @@ class Discord:
         medal = {0: '🥇', 1: '🥈', 2: '🥉'}
         lines = []
         for k, r in enumerate(ranked):
-            what = 'still climbing' if r['kind'] == 'runner' else 'narrative'
+            what = {'runner': 'still climbing', 'mc': 'buying now'}.get(r['kind'], 'narrative')
             when = time.strftime('%b %d', time.gmtime(r['t']))
             nx = now_mc.get(r['mint']) / r['mc_usd'] if now_mc.get(r['mint']) and r['mc_usd'] else None
             now_s = '' if nx is None else f" · now {nx:.2f}x" + (' 🔻' if nx < 0.1 else '')
@@ -312,11 +341,12 @@ class Discord:
                 if f['name'] == 'Result after 1 hour': f['value'] = f'{emoji} {line}'
             embed['color'] = color
             await self.edit(p['msg_id'], embed)
-        what = 'Still climbing call' if p['kind'] == 'runner' else 'Narrative call'
-        loud = p['kind'] != 'call' or not tier or at_least(tier, getattr(self.cfg, 'discord_result_msg_min_tier', 'very_bad'))
+        what = {'runner': 'Still climbing call', 'mc': 'Buying now call'}.get(p['kind'], 'Narrative call')
+        loud = p['kind'] == 'runner' or (p['kind'] == 'call' and (not tier or at_least(tier, getattr(self.cfg, 'discord_result_msg_min_tier', 'very_bad'))))
         if loud:
             await self._send('POST', '', {'username': self.cfg.discord_username, 'content': f"{emoji} 1h result · {what} {p['label']}: {line}"})
-        if self.free_url and not res.get('unknown') and res['peak_x'] >= self.cfg.discord_free_min_x:     # highlights only
+        free_x = getattr(self.cfg, 'discord_free_mc_min_x', 5) if p['kind'] == 'mc' else self.cfg.discord_free_min_x
+        if self.free_url and not res.get('unknown') and res['peak_x'] >= free_x:     # highlights only
             called = time.strftime('%H:%M UTC', time.gmtime(p['t']))
             await self._send('POST', '', {'username': self.cfg.discord_username, 'embeds': [{
                 'title': f"🏆 Highlight · {what} {p['label']} reached {res['peak_x']}x"[:250], 'color': color,

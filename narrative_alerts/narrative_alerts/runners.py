@@ -25,6 +25,16 @@ class RunnerBoard:
             first.setdefault(r['mint'], r)      # measured from the first time the bot looked at it (rated or not)
             if r['status'] == 'rated' or last.get(r['mint'], {}).get('status') != 'rated':
                 last[r['mint']] = r             # the latest rating; a coin never rated keeps its latest skipped check
+        # 'Buying now' alerts ($5k) count as the first look too: Still climbing measures from whichever came first
+        for a in (self.db.mc_alerts_since(now - cfg.runners_hours * 3600) if hasattr(self.db, 'mc_alerts_since') else []):
+            r = {'mint': a['mint'], 'symbol': a.get('symbol'), 'name': a.get('name'), 'status': 'mc_alert', 'evaluated_t': a['t'],
+                 'created_t': a.get('created_t'), 'tier': a.get('tier'), 'score': a.get('score'), 'safety_passed': 1,
+                 'data': {'safety': {'metrics': {'mc_sol': a.get('mc_sol')}, 'warnings': [{'code': c} for c in a.get('warnings') or []]},
+                          'sol_usd': a.get('sol_usd'), 'launchpad': a.get('launchpad')}}
+            f0 = first.get(a['mint'])
+            if f0 is None or a['t'] < f0['evaluated_t']:
+                first[a['mint']] = r
+            last.setdefault(a['mint'], r)
         by_name: dict[str, set] = {}      # same ticker, different coins (copies): flagged so nobody buys the wrong one
         for m, r in first.items():
             k = (r.get('symbol') or '').strip().lower()
@@ -63,7 +73,7 @@ class RunnerBoard:
             r, r0 = last[m], first[m]
             twins = by_name.get((r.get('symbol') or '').strip().lower(), set()) - {m}
             items.append({'same_name': len(twins),'mint': m, 'symbol': r.get('symbol') or mk.get('symbol'), 'name': r.get('name') or mk.get('name'),
-                          'tier': r.get('tier'), 'score': r.get('score'), 'no_x_link': r.get('status') == 'no_x_link', 'launchpad': (r.get('data') or {}).get('launchpad'), 'rated_t': r0['evaluated_t'], 'created_t': r0.get('created_t'),
+                          'tier': r.get('tier'), 'score': r.get('score'), 'no_x_link': r.get('status') == 'no_x_link', 'from_mc_alert': r0.get('status') == 'mc_alert', 'launchpad': (r.get('data') or {}).get('launchpad'), 'rated_t': r0['evaluated_t'], 'created_t': r0.get('created_t'),
                           'safe': bool(r.get('safety_passed')),
                           'safety_warnings': [w.get('code') for w in ((r.get('data') or {}).get('safety') or {}).get('warnings') or []],
                           'mc_at_rating_usd': round(mc0), 'mc_usd': mk['mc_usd'],

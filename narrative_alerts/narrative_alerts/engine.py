@@ -8,6 +8,7 @@ from .hot import HotBoard
 from .gmgn import GMGN
 from .runners import RunnerBoard
 from .scanner import ScannerPaper
+from .mc_alerts import McAlerts
 from .metadata import fetch_metadata
 from .narrative import build_context, fetch_image
 from .tiers import ORDER, tier_for, at_least
@@ -47,6 +48,7 @@ class Engine:
         self.backfilled = 0                         # launches recovered from the chain since start
         self.hot = HotBoard(cfg, store, db)
         self.scanner = ScannerPaper(cfg, store, db) if getattr(cfg, 'scan_paper', False) else None
+        self.mc_alerts = McAlerts(cfg, store, db, notifier, client, market) if getattr(cfg, 'mc_alerts', False) and market else None
         self.runners = RunnerBoard(cfg, db, market, notifier, recheck=self.recheck) if market else None
         self.sem = asyncio.Semaphore(4)
 
@@ -106,8 +108,13 @@ class Engine:
         with self.store.lock:
             for m, tc in self.store.created.items():
                 age = now - tc
-                if age < cfg.min_age_s or age > cfg.max_age_s or m in self.busy:
+                if age > cfg.max_age_s or m in self.busy:
                     continue
+                if age < cfg.min_age_s:
+                    # young coins wait MIN_AGE_SEC, unless already past the 'Buying now' line ($5k): those are read at once
+                    L0 = self.store.trades.get(m) or []; sol = getattr(self.hot, 'sol_usd', None)
+                    if not (L0 and sol and L0[-1]['price'] * SUPPLY * sol >= getattr(cfg, 'mc_alert_usd', float('inf'))):
+                        continue
                 if (not cfg.rate_mayhem or cfg.block_mayhem) and (self.store.meta.get(m) or {}).get('mayhem'):
                     continue            # mayhem coins: on the Hot board and in lookups, but no Claude read (RATE_MAYHEM)
                 L = self.store.trades.get(m) or []
@@ -513,6 +520,15 @@ class Engine:
         except Exception:
             log.exception('shadow paper trade failed for %s', c['mint'])
 
+    async def _mc_guarded(self, now):
+        self.mc_alerts.running = True
+        try:
+            await self.mc_alerts.step(now)
+        except Exception:
+            log.exception('buying now alerts failed')
+        finally:
+            self.mc_alerts.running = False
+
     async def _scan_guarded(self, now):
         self.scanner.running = True
         try:
@@ -549,6 +565,8 @@ class Engine:
                     last_runners = now; asyncio.create_task(self._runners_guarded(now))
                 if now - last_quotes >= 30:
                     last_quotes = now; asyncio.create_task(self._quotes_guarded(now))
+                if self.mc_alerts and not self.mc_alerts.running:
+                    asyncio.create_task(self._mc_guarded(now))
                 if self.scanner and self.market and now - last_scan >= 60 and not self.scanner.running:
                     last_scan = now; asyncio.create_task(self._scan_guarded(now))
                 if now - last_adopt > 30:

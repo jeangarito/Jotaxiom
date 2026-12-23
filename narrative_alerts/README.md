@@ -101,6 +101,15 @@ The rules are fixed on purpose; only a positive average over a full week would j
 Result after a week (Dec 15–21 2026, ~23,000 simulated trades): every rule and group lost, so it is off by default now
 (`SHADOW_PAPER=true` turns it back on).
 
+### Buying now alerts ($5k)
+
+Every coin whose launch the feed saw gets one alert the moment its market cap crosses `MC_ALERT_USD` ($5,000) within its first
+hour, if it passes the safety checks; no minimum age and no narrative needed. Top 10 holders and launch bundle up to 45% pass
+(`MAX_TOP10_PCT`, `MAX_BUNDLE_PCT`); over 35% the alert says risky holders, under it healthy. A coin that fails is checked again
+every 30 s while it stays above the line. Posted to the paid Discord channel (the 1-hour result edits the post), to Telegram only
+with `MC_ALERT_TELEGRAM=true`. 'Still climbing' measures each coin from its first look: this alert or its rating, whichever came
+first. Coins past the line are also sent for their narrative rating at once instead of waiting `MIN_AGE_SEC`.
+
 ### Scanner paper trading (Terminal-style rules on every coin)
 
 Also no orders and no wallet. Every coin whose launch the feed saw is replayed once, about 2 hours after launch: within its first

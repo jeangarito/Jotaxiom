@@ -114,10 +114,14 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
 
     if (f.get('top10_pct') or 0) > cfg.max_top10_pct:
         fail('top10_concentration', f"top 10 wallets hold {f['top10_pct']}% (max {cfg.max_top10_pct:g}%)")
+    elif (f.get('top10_pct') or 0) > getattr(cfg, 'risky_top10_pct', 101):
+        warn('top10_risky', f"top 10 wallets hold {f['top10_pct']}% (over {cfg.risky_top10_pct:g}%: risky)")
     if dev_hold is not None and dev_hold > cfg.max_dev_hold_pct:
         fail('dev_holds_too_much', f'creator still holds {dev_hold:.1f}% (max {cfg.max_dev_hold_pct:g}%)')
     if (f.get('bundle_pct') or 0) > cfg.max_bundle_pct:
         fail('bundled_launch', f"{f['bundle_pct']}% bought by other wallets in the launch blocks (max {cfg.max_bundle_pct:g}%)")
+    elif (f.get('bundle_pct') or 0) > getattr(cfg, 'risky_bundle_pct', 101):
+        warn('bundle_risky', f"{f['bundle_pct']}% bought by other wallets in the launch blocks (over {cfg.risky_bundle_pct:g}%: risky)")
     elif (f.get('block0_pct_others') or 0) >= 15:
         warn('sniped_block0', f"{f['block0_pct_others']}% sniped in block 0: such tokens survived 4-5x less often after migrating")
     if f.get('from_peak_pct', 0) < -cfg.max_drawdown_pct:
