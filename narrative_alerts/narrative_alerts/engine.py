@@ -9,6 +9,7 @@ from .gmgn import GMGN
 from .runners import RunnerBoard
 from .scanner import ScannerPaper
 from .mc_alerts import McAlerts
+from .lab import LabPaper
 from .metadata import fetch_metadata
 from .narrative import build_context, fetch_image
 from .tiers import ORDER, tier_for, at_least
@@ -48,6 +49,7 @@ class Engine:
         self.backfilled = 0                         # launches recovered from the chain since start
         self.hot = HotBoard(cfg, store, db)
         self.scanner = ScannerPaper(cfg, store, db) if getattr(cfg, 'scan_paper', False) else None
+        self.lab = LabPaper(cfg, store, db) if getattr(cfg, 'lab', False) else None
         self.mc_alerts = McAlerts(cfg, store, db, notifier, client, market) if getattr(cfg, 'mc_alerts', False) and market else None
         self.runners = RunnerBoard(cfg, db, market, notifier, recheck=self.recheck) if market else None
         self.sem = asyncio.Semaphore(4)
@@ -529,6 +531,17 @@ class Engine:
         finally:
             self.mc_alerts.running = False
 
+    async def _lab_guarded(self, now):
+        self.lab.running = True
+        try:
+            n = await self.lab.step(now, await self.market.sol_usd())
+            if n:
+                log.info('strategy lab: %d coins traded by at least one strategy (%d replayed so far)', n, self.lab.coins)
+        except Exception:
+            log.exception('strategy lab failed')
+        finally:
+            self.lab.running = False
+
     async def _scan_guarded(self, now):
         self.scanner.running = True
         try:
@@ -548,7 +561,7 @@ class Engine:
 
     # ---------- loop ----------
     async def run(self):
-        last_outcomes = last_adopt = last_hot = last_quotes = last_runners = last_scan = 0.0
+        last_outcomes = last_adopt = last_hot = last_quotes = last_runners = last_scan = last_lab = 0.0
         while True:
             try:
                 now = time.time()
@@ -567,6 +580,8 @@ class Engine:
                     last_quotes = now; asyncio.create_task(self._quotes_guarded(now))
                 if self.mc_alerts and not self.mc_alerts.running:
                     asyncio.create_task(self._mc_guarded(now))
+                if self.lab and self.market and now - last_lab >= 60 and not self.lab.running:
+                    last_lab = now; asyncio.create_task(self._lab_guarded(now))
                 if self.scanner and self.market and now - last_scan >= 60 and not self.scanner.running:
                     last_scan = now; asyncio.create_task(self._scan_guarded(now))
                 if now - last_adopt > 30:

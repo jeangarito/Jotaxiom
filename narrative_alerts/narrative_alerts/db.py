@@ -26,6 +26,8 @@ class DB:
         CREATE TABLE IF NOT EXISTS runner_alerts (mint TEXT PRIMARY KEY, t REAL, x REAL, mc_usd REAL, sent INTEGER, data TEXT);
         CREATE TABLE IF NOT EXISTS shadow_trades (mint TEXT PRIMARY KEY, entered_t REAL, safe INTEGER, groups TEXT, results TEXT);
         CREATE INDEX IF NOT EXISTS shadow_trades_t ON shadow_trades(entered_t);
+        CREATE TABLE IF NOT EXISTS lab_trades (mint TEXT PRIMARY KEY, created_t REAL, data TEXT);
+        CREATE INDEX IF NOT EXISTS lab_trades_t ON lab_trades(created_t);
         CREATE TABLE IF NOT EXISTS mc_alerts (mint TEXT PRIMARY KEY, t REAL, mc_usd REAL, data TEXT);
         CREATE INDEX IF NOT EXISTS mc_alerts_t ON mc_alerts(t);
         CREATE TABLE IF NOT EXISTS scan_trades (mint TEXT PRIMARY KEY, entry_t REAL, groups TEXT, result TEXT);
@@ -174,6 +176,14 @@ class DB:
 
     def mc_alerts_since(self, since):
         return [json.loads(r[0]) for r in self._q('SELECT data FROM mc_alerts WHERE t > ? ORDER BY t', (since,))]
+
+    # strategy lab: every strategy's simulated trade of one coin (lab.py)
+    def add_lab(self, mint, created_t, data):
+        self._q('INSERT OR IGNORE INTO lab_trades (mint, created_t, data) VALUES (?,?,?)', (mint, created_t, json.dumps(data, separators=(',', ':'))))
+
+    def lab_trades(self, since):
+        return [{'mint': r[0], 't': r[1], **json.loads(r[2])} for r in
+                self._q('SELECT mint, created_t, data FROM lab_trades WHERE created_t > ? ORDER BY created_t', (since,))]
 
     # scanner paper trading: the owner's Terminal rules on every coin (scanner.py)
     def add_scan(self, mint, entry_t, groups, result):

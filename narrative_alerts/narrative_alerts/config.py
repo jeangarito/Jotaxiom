@@ -99,6 +99,14 @@ class Config:
     scan_whale_sol: float = field(default_factory=lambda: _f('SCAN_WHALE_SOL', 3))
     scan_add_sol: float = field(default_factory=lambda: _f('SCAN_ADD_SOL', 0.5))
     scan_max_hold_min: float = field(default_factory=lambda: _f('SCAN_MAX_HOLD_MIN', 60))
+    # strategy lab (lab.py): a grid of strategies plus the owner's rules on every coin, fake $100 wallets, real costs
+    lab: bool = field(default_factory=lambda: _b('LAB', True))
+    lab_start_usd: float = field(default_factory=lambda: _f('LAB_START_USD', 100))
+    lab_size_usd: float = field(default_factory=lambda: _f('LAB_SIZE_USD', 10))          # per trade
+    lab_pump_fee_pct: float = field(default_factory=lambda: _f('LAB_PUMP_FEE_PCT', 1.25))  # each side
+    lab_app_fee_pct: float = field(default_factory=lambda: _f('LAB_APP_FEE_PCT', 1.0))     # trading app fee, each side
+    lab_tx_sol: float = field(default_factory=lambda: _f('LAB_TX_SOL', 0.001))             # priority + network fee per transaction
+    lab_latency_s: float = field(default_factory=lambda: _f('LAB_LATENCY_SEC', 2))
     runners_safety_fresh_s: float = field(default_factory=lambda: _f('RUNNERS_SAFETY_FRESH_MIN', 10) * 60)
     skip_copies: bool = field(default_factory=lambda: _s('SKIP_COPIES', 'true').lower() in ('1', 'true', 'yes'))
     scan_every_s: float = field(default_factory=lambda: _f('SCAN_EVERY_SEC', 10))
