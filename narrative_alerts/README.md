@@ -119,6 +119,11 @@ each side, priority fee per transaction, our size moving the curve). The report 
 first half of the window and judged on the second half they never saw, and two fake $100 wallets ($10 per trade) trade the test
 days side by side, the owner's rules against the bot's pick. `/api/lab?days=7` (admin) or `python -m narrative_alerts.lab 7`.
 
+The same strategies run on the recorder history (weeks of past trades), read-only, into a separate file:
+`nice -n 19 python -m narrative_alerts.lab_history --backup ~/respaldo-grabador --out ~/lab_history.sqlite --from 2026-12-16 --to 2026-12-23`,
+then `python -m narrative_alerts.lab 60 ~/lab_history.sqlite`. SOL-quoted curves only; daily SOL price from CoinGecko's public API;
+coins already done are skipped, so a run can be stopped and resumed.
+
 ### Scanner paper trading (Terminal-style rules on every coin)
 
 Also no orders and no wallet. Every coin whose launch the feed saw is replayed once, about 2 hours after launch: within its first
