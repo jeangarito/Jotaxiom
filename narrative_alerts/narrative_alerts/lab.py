@@ -294,31 +294,73 @@ def wallet(trades, start_usd, size_usd, sol_usd):
     return {'final_usd': round(bal, 2), 'taken': taken, 'skipped': skipped, 'max_drawdown_pct': round(100 * dd, 1), 'daily': daily}
 
 
-def report(rows, start_usd=100.0, size_usd=10.0, min_n=30, test_frac=0.5):
-    """rows: [{'t': launch time, 'v': {vid: trade}}]. Walk-forward: rank on the first part, judge on the rest."""
-    rows = sorted(rows, key=lambda r: r['t'])
-    if not rows:
+class _Acc:
+    """Running stats of one strategy on one side of the split; returns kept as 4-byte floats for the median (low memory)."""
+    __slots__ = ('n', 'wins', 'pnl', 'rets')
+
+    def __init__(self):
+        from array import array
+        self.n = self.wins = 0; self.pnl = 0.0; self.rets = array('f')
+
+    def add(self, tr):
+        self.n += 1; self.wins += tr[2] > 0; self.pnl += tr[3]; self.rets.append(tr[2])
+
+    def stats(self):
+        if not self.n:
+            return {'n': 0}
+        return {'n': self.n, 'win_pct': round(100 * self.wins / self.n, 1), 'avg_pct': round(sum(self.rets) / self.n, 2),
+                'med_pct': round(statistics.median(self.rets), 2), 'pnl_sol': round(self.pnl, 3)}
+
+
+def report(rows, start_usd=100.0, size_usd=10.0, min_n=30, test_frac=0.5, again=None):
+    """rows: [{'t': launch time, 'v': {vid: trade}}] in any order, or an iterable in time order with again() giving it a second
+    time (streamed from SQLite: nothing but running stats and two strategies' trades in memory).
+    Walk-forward: rank on the first part, judge on the rest."""
+    if again is None:
+        rows = sorted(rows, key=lambda r: r['t']); again = lambda: rows
+        if not rows:
+            return {'coins': 0}
+        t_min, t_max = rows[0]['t'], rows[-1]['t']
+    else:
+        t_min, t_max = rows
+    if t_min is None:
         return {'coins': 0}
-    split = rows[0]['t'] + (rows[-1]['t'] - rows[0]['t']) * (1 - test_frac)
-    by_train, by_test = defaultdict(list), defaultdict(list)
-    for r in rows:
+    split = t_min + (t_max - t_min) * (1 - test_frac)
+    train, test = defaultdict(_Acc), defaultdict(_Acc); n_train = n_test = 0
+    for r in again():
+        side = train if r['t'] < split else test
+        if r['t'] < split: n_train += 1
+        else: n_test += 1
         for vid, tr in r['v'].items():
-            (by_train if r['t'] < split else by_test)[vid].append(tr)
-    train = {v: stats(ts) for v, ts in by_train.items()}
-    ranked = sorted((v for v, s in train.items() if s['n'] >= min_n and v != 'user'), key=lambda v: train[v]['avg_pct'], reverse=True)
+            side[vid].add(tr)
+    tr_stats = {v: a.stats() for v, a in train.items()}
+    te_stats = lambda v: test[v].stats() if v in test else {'n': 0}
+    ranked = sorted((v for v, s in tr_stats.items() if s['n'] >= min_n and v != 'user'), key=lambda v: tr_stats[v]['avg_pct'], reverse=True)
     top = ranked[:5]
     pick = top[0] if top else None
-    out = {'coins': len(rows), 'split_t': split, 'train_coins': sum(1 for r in rows if r['t'] < split),
-           'test_coins': sum(1 for r in rows if r['t'] >= split), 'strategies_tried': len(VARIANTS),
-           'user': {'train': train.get('user', {'n': 0}), 'test': stats(by_test.get('user', []))},
-           'top_train': [{'vid': v, 'train': train[v], 'test': stats(by_test.get(v, []))} for v in top],
+    out = {'coins': n_train + n_test, 'split_t': split, 'train_coins': n_train, 'test_coins': n_test, 'strategies_tried': len(VARIANTS),
+           'user': {'train': tr_stats.get('user', {'n': 0}), 'test': te_stats('user')},
+           'top_train': [{'vid': v, 'train': tr_stats[v], 'test': te_stats(v)} for v in top],
            'pick': pick,
-           'positive_on_train': sum(1 for v in ranked if train[v]['avg_pct'] > 0),
-           'positive_on_test': sum(1 for v in ranked if stats(by_test.get(v, [])).get('avg_pct', -1) > 0)}
-    out['wallets'] = {'user': wallet(by_test.get('user', []), start_usd, size_usd, None)}
+           'positive_on_train': sum(1 for v in ranked if tr_stats[v]['avg_pct'] > 0),
+           'positive_on_test': sum(1 for v in ranked if te_stats(v).get('avg_pct', -1) > 0)}
+    keep = {'user'} | ({pick} if pick else set()); trades = defaultdict(list)
+    for r in again():
+        if r['t'] >= split:
+            for v in keep & r['v'].keys():
+                trades[v].append(r['v'][v])
+    out['wallets'] = {'user': wallet(trades['user'], start_usd, size_usd, None)}
     if pick:
-        out['wallets']['bot'] = wallet(by_test.get(pick, []), start_usd, size_usd, None)
+        out['wallets']['bot'] = wallet(trades[pick], start_usd, size_usd, None)
     return out
+
+
+def report_db(con, since, **kw):
+    """The report streamed from a lab_trades table."""
+    t_min, t_max = con.execute('SELECT MIN(created_t), MAX(created_t) FROM lab_trades WHERE created_t > ?', (since,)).fetchone()
+    rows = lambda: ({'t': t, 'v': json.loads(d)['v']} for t, d in
+                    con.execute('SELECT created_t, data FROM lab_trades WHERE created_t > ? ORDER BY created_t', (since,)))
+    return report((t_min, t_max), again=rows, **kw)
 
 
 def format_report(rep):
@@ -345,6 +387,4 @@ if __name__ == '__main__':          # read-only: python -m narrative_alerts.lab 
     days = float(sys.argv[1]) if len(sys.argv) > 1 else 7
     path = sys.argv[2] if len(sys.argv) > 2 else os.environ.get('DB_PATH', 'narrative_alerts.sqlite')
     con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
-    rows = [{'t': t, 'v': json.loads(d)['v']} for t, d in con.execute('SELECT created_t, data FROM lab_trades WHERE created_t > ?',
-                                                                       (time.time() - days * 86400,))]
-    print(format_report(report(rows)))
+    print(format_report(report_db(con, time.time() - days * 86400)))

@@ -4,6 +4,7 @@ lab_trades table, so the usual report reads it:
 
     nice -n 19 python -m narrative_alerts.lab_history --backup ~/respaldo-grabador --out ~/lab_history.sqlite [--from 2026-11-01] [--to 2026-12-23]
     python -m narrative_alerts.lab 60 ~/lab_history.sqlite
+    (--no-fees: the edge before costs; --size-usd 50: a bigger trade, where the fixed transaction fee weighs less)
 
 Streams the files in time order, one line at a time. A coin is kept in memory from its creation (C line) and replayed once its
 window is over (60 min to enter + 60 min to hold + margin); a coin still under the lowest market cap line after its first hour
@@ -132,6 +133,8 @@ def main(argv=None):
     ap.add_argument('--from', dest='start', help='first UTC day, YYYY-MM-DD')
     ap.add_argument('--to', dest='end', help='last UTC day, YYYY-MM-DD')
     ap.add_argument('--sol-usd', type=float, help='fixed SOL price instead of CoinGecko daily prices')
+    ap.add_argument('--size-usd', type=float, default=10.0, help='dollars per trade (default 10)')
+    ap.add_argument('--no-fees', action='store_true', help='no pump.fun, app or transaction fees: shows the edge before costs')
     a = ap.parse_args(argv)
     files = glob.glob(os.path.join(a.backup, '*.jsonl.gz'))
     day = lambda f: os.path.basename(f)[:10]
@@ -144,7 +147,9 @@ def main(argv=None):
         sys.exit('no SOL prices')
     print(f'{len(files)} hourly files, {day(min(files, key=_file_time))} to {day(max(files, key=_file_time))}; '
           f'{len(lab.VARIANTS)} strategies; output {a.out}', flush=True)
-    n = run(files, Out(a.out), prices, lab.Costs(), a.sol_usd, log=lambda s: print(s, flush=True))
+    costs = lab.Costs(size_usd=a.size_usd, **({'pump_fee_pct': 0, 'app_fee_pct': 0, 'tx_sol': 0} if a.no_fees else {}))
+    print(f'${costs.size_usd:g} per trade, fees {"off" if a.no_fees else "on"}', flush=True)
+    n = run(files, Out(a.out), prices, costs, a.sol_usd, log=lambda s: print(s, flush=True))
     print('done:', n, flush=True)
 
 
