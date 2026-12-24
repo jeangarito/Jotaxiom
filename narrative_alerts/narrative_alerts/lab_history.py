@@ -134,6 +134,7 @@ def main(argv=None):
     ap.add_argument('--to', dest='end', help='last UTC day, YYYY-MM-DD')
     ap.add_argument('--sol-usd', type=float, help='fixed SOL price instead of CoinGecko daily prices')
     ap.add_argument('--size-usd', type=float, default=10.0, help='dollars per trade (default 10)')
+    ap.add_argument('--tx-sol', type=float, help='priority + tip per transaction in SOL (default LAB_TX_SOL, 0.0042)')
     ap.add_argument('--no-fees', action='store_true', help='no pump.fun, app or transaction fees: shows the edge before costs')
     a = ap.parse_args(argv)
     files = glob.glob(os.path.join(a.backup, '*.jsonl.gz'))
@@ -147,8 +148,8 @@ def main(argv=None):
         sys.exit('no SOL prices')
     print(f'{len(files)} hourly files, {day(min(files, key=_file_time))} to {day(max(files, key=_file_time))}; '
           f'{len(lab.VARIANTS)} strategies; output {a.out}', flush=True)
-    costs = lab.Costs(size_usd=a.size_usd, **({'pump_fee_pct': 0, 'app_fee_pct': 0, 'tx_sol': 0} if a.no_fees else {}))
-    print(f'${costs.size_usd:g} per trade, fees {"off" if a.no_fees else "on"}', flush=True)
+    costs = lab.Costs(size_usd=a.size_usd, **({'tx_sol': a.tx_sol} if a.tx_sol is not None else {}), **({'pump_fee_pct': 0, 'app_fee_pct': 0, 'tx_sol': 0} if a.no_fees else {}))
+    print(f'${costs.size_usd:g} per trade, fees {"off" if a.no_fees else "on"}, {costs.tx_sol:g} SOL per transaction', flush=True)
     n = run(files, Out(a.out), prices, costs, a.sol_usd, log=lambda s: print(s, flush=True))
     print('done:', n, flush=True)
 

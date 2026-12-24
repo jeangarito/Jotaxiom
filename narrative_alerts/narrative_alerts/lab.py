@@ -59,7 +59,7 @@ class Costs:
         self.size_usd = g('size_usd', 10.0)              # 10% of the fake $100 wallet per trade
         self.pump_fee = g('pump_fee_pct', 1.25) / 100     # pump.fun, each side
         self.app_fee = g('app_fee_pct', 1.0) / 100        # the trading app (Terminal-style apps charge ~1%), each side
-        self.tx_sol = g('tx_sol', 0.001)                  # priority + network fee per transaction
+        self.tx_sol = g('tx_sol', 0.0042)                 # priority + tip per transaction (Terminal auto fee: ~0.00011 + ~0.0041)
         self.latency = g('latency_s', 2.0)
 
     @property
@@ -382,9 +382,10 @@ def format_report(rep):
     return '\n'.join(lines)
 
 
-if __name__ == '__main__':          # read-only: python -m narrative_alerts.lab [days] [db path]
+if __name__ == '__main__':          # read-only: python -m narrative_alerts.lab [days] [db path] [dollars per trade]
     import sqlite3
     days = float(sys.argv[1]) if len(sys.argv) > 1 else 7
     path = sys.argv[2] if len(sys.argv) > 2 else os.environ.get('DB_PATH', 'narrative_alerts.sqlite')
     con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
-    print(format_report(report_db(con, time.time() - days * 86400)))
+    size = float(sys.argv[3]) if len(sys.argv) > 3 else 10.0      # fake wallet's dollars per trade
+    print(format_report(report_db(con, time.time() - days * 86400, size_usd=size)))

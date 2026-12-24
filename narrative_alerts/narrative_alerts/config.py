@@ -105,7 +105,7 @@ class Config:
     lab_size_usd: float = field(default_factory=lambda: _f('LAB_SIZE_USD', 10))          # per trade
     lab_pump_fee_pct: float = field(default_factory=lambda: _f('LAB_PUMP_FEE_PCT', 1.25))  # each side
     lab_app_fee_pct: float = field(default_factory=lambda: _f('LAB_APP_FEE_PCT', 1.0))     # trading app fee, each side
-    lab_tx_sol: float = field(default_factory=lambda: _f('LAB_TX_SOL', 0.001))             # priority + network fee per transaction
+    lab_tx_sol: float = field(default_factory=lambda: _f('LAB_TX_SOL', 0.0042))            # priority + tip per transaction (Terminal auto fee)
     lab_latency_s: float = field(default_factory=lambda: _f('LAB_LATENCY_SEC', 2))
     runners_safety_fresh_s: float = field(default_factory=lambda: _f('RUNNERS_SAFETY_FRESH_MIN', 10) * 60)
     skip_copies: bool = field(default_factory=lambda: _s('SKIP_COPIES', 'true').lower() in ('1', 'true', 'yes'))
