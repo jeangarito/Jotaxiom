@@ -112,9 +112,9 @@ first. Coins past the line are also sent for their narrative rating at once inst
 
 ### Strategy lab
 
-The bot looks for its own rules. Every coin seen from launch is replayed about 2 hours later through a grid of 240 strategies
+The bot looks for its own rules. Every coin seen from launch is replayed about 2 hours later through a grid of 360 strategies
 (market cap line, buying in the last minute, distinct buyers, holder limits, age; exits by sellers, take profit / stop, trailing
-stop) and through the owner's own Terminal rules, all with the same honest costs (fills 2 s late, pump.fun fee plus the app's fee
+stop, waiting 0, 60 or 180 s after launch) and through the owner's own Terminal rules, all with the same honest costs (fills 2 s late, pump.fun fee plus the app's fee
 each side, priority fee per transaction, our size moving the curve). The report is walk-forward: strategies are ranked on the
 first half of the window and judged on the second half they never saw, and two fake $100 wallets ($10 per trade) trade the test
 days side by side, the owner's rules against the bot's pick. `/api/lab?days=7` (admin) or `python -m narrative_alerts.lab 7`.

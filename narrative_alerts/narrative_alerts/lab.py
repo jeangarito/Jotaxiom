@@ -23,7 +23,8 @@ ENTRY = {                     # name -> values
     'buy': (500, 1000, 2000),         # dollars of buys in the last minute (more than sells)
     'buyers': (0, 15),                # distinct buyers in the last minute
     'holders': (35, 45),              # top 10 and launch bundle at most this %
-    'age': (15, 60),                  # minutes since launch, at most
+    'age': (60,),                     # minutes since launch, at most
+    'wait': (0, 60, 180),             # seconds since launch, at least (the scanner lost most on entries ~16 s old)
 }
 EXITS = {
     'flow30': ('flow', 30),           # sell half when sellers beat buyers over 30 s, the rest the next time
@@ -32,7 +33,7 @@ EXITS = {
     'tp100_sl30': ('tp', 2.0, 0.7),
     'trail30': ('trail', 0.3, 0.7),   # 30% below the best price, or 30% under the entry
 }
-USER = {'mc': 5000, 'buy': 1000, 'buyers': 0, 'holders': 40, 'age': 60, 'exit': 'flow30', 'whale': True}   # scanner.py rules
+USER = {'mc': 5000, 'buy': 1000, 'buyers': 0, 'holders': 40, 'age': 60, 'wait': 0, 'exit': 'flow30', 'whale': True}   # scanner.py rules
 STOP = 0.7                    # every strategy also leaves at -30%
 MAX_HOLD_S = 3600
 
@@ -44,7 +45,7 @@ def variants():
     for combo in itertools.product(*(ENTRY[k] for k in keys)):
         e = dict(zip(keys, combo))
         for x in EXITS:
-            vid = f"mc{e['mc'] // 1000}k_b{e['buy']}_n{e['buyers']}_h{e['holders']}_a{e['age']}_{x}"
+            vid = f"mc{e['mc'] // 1000}k_b{e['buy']}_n{e['buyers']}_h{e['holders']}_a{e['age']}_w{e['wait']}_{x}"
             out[vid] = {**e, 'exit': x, 'whale': False}
     return out
 
@@ -126,14 +127,14 @@ class Coin:
 
     def entry(self, e, sol_usd):
         """Index of the first trade where every entry rule holds, or None."""
-        line = e['mc'] / sol_usd / SUPPLY; max_t = self.created_t + e['age'] * 60
+        line = e['mc'] / sol_usd / SUPPLY; max_t = self.created_t + e['age'] * 60; min_t = self.created_t + e.get('wait', 0)
         if self.bundle > e['holders']:
             return None
         need = e['buy'] / sol_usd
         for i in range(len(self.L)):
             if self.t[i] > max_t:
                 return None
-            if self.p[i] < line or self.b60[i] < need or self.b60[i] <= self.s60[i] or self.n60[i] < e['buyers']:
+            if self.t[i] < min_t or self.p[i] < line or self.b60[i] < need or self.b60[i] <= self.s60[i] or self.n60[i] < e['buyers']:
                 continue
             if self.top10[i] is None or self.top10[i] > e['holders']:
                 continue
@@ -220,9 +221,9 @@ def replay(trades, created_t, sol_usd, costs: Costs, migrated_t=None, variants=N
     size = costs.size_usd / sol_usd
     entries, out = {}, {}
     for vid, v in variants.items():
-        ek = (v['mc'], v['buy'], v['buyers'], v['holders'], v['age'])
+        ek = (v['mc'], v['buy'], v['buyers'], v['holders'], v['age'], v.get('wait', 0))
         if ek not in entries:
-            entries[ek] = coin.entry(dict(zip(('mc', 'buy', 'buyers', 'holders', 'age'), ek)), sol_usd)
+            entries[ek] = coin.entry(dict(zip(('mc', 'buy', 'buyers', 'holders', 'age', 'wait'), ek)), sol_usd)
         i0 = entries[ek]
         if i0 is None:
             continue
