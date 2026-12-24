@@ -31,6 +31,7 @@ EXITS = {
     'flow60': ('flow', 60),
     'tp50_sl20': ('tp', 1.5, 0.8),
     'tp100_sl30': ('tp', 2.0, 0.7),
+    'tp100_sl20': ('tp', 2.0, 0.8),   # the owner's Terminal exit strategy: stop -20%, take profit +100%
     'trail30': ('trail', 0.3, 0.7),   # 30% below the best price, or 30% under the entry
 }
 USER = {'mc': 5000, 'buy': 1000, 'buyers': 0, 'holders': 40, 'age': 60, 'wait': 0, 'exit': 'flow30', 'whale': True}   # scanner.py rules
@@ -41,6 +42,7 @@ MAX_HOLD_S = 3600
 def variants():
     """vid -> params. The user's rules are 'user'."""
     out = {'user': dict(USER)}
+    out['user_tpsl'] = {**USER, 'exit': 'tp100_sl20', 'whale': False}   # same entry, the Terminal SL/TP exit
     keys = list(ENTRY)
     for combo in itertools.product(*(ENTRY[k] for k in keys)):
         e = dict(zip(keys, combo))
@@ -335,11 +337,12 @@ def report(rows, start_usd=100.0, size_usd=10.0, min_n=30, test_frac=0.5, again=
             side[vid].add(tr)
     tr_stats = {v: a.stats() for v, a in train.items()}
     te_stats = lambda v: test[v].stats() if v in test else {'n': 0}
-    ranked = sorted((v for v, s in tr_stats.items() if s['n'] >= min_n and v != 'user'), key=lambda v: tr_stats[v]['avg_pct'], reverse=True)
+    ranked = sorted((v for v, s in tr_stats.items() if s['n'] >= min_n and not v.startswith('user')), key=lambda v: tr_stats[v]['avg_pct'], reverse=True)
     top = ranked[:5]
     pick = top[0] if top else None
     out = {'coins': n_train + n_test, 'split_t': split, 'train_coins': n_train, 'test_coins': n_test, 'strategies_tried': len(VARIANTS),
            'user': {'train': tr_stats.get('user', {'n': 0}), 'test': te_stats('user')},
+           'user_tpsl': {'train': tr_stats.get('user_tpsl', {'n': 0}), 'test': te_stats('user_tpsl')},
            'top_train': [{'vid': v, 'train': tr_stats[v], 'test': te_stats(v)} for v in top],
            'pick': pick,
            'positive_on_train': sum(1 for v in ranked if tr_stats[v]['avg_pct'] > 0),
@@ -371,7 +374,11 @@ def format_report(rep):
     lines = [f"lab: {rep['coins']} coins traded by at least one strategy · {rep['strategies_tried']} strategies · "
              f"learn on {rep['train_coins']} coins, judge on the next {rep['test_coins']}",
              f"strategies positive when learning: {rep['positive_on_train']} · still positive on unseen coins: {rep['positive_on_test']}",
-             '', f"{'user (your rules)':<44} learn {f(rep['user']['train'])}", f"{'':<44} judge {f(rep['user']['test'])}", '']
+             '', f"{'user (your rules)':<44} learn {f(rep['user']['train'])}", f"{'':<44} judge {f(rep['user']['test'])}"]
+    if rep.get('user_tpsl'):
+        lines += [f"{'user_tpsl (your entry, SL -20% / TP +100%)':<44} learn {f(rep['user_tpsl']['train'])}",
+                  f"{'':<44} judge {f(rep['user_tpsl']['test'])}"]
+    lines.append('')
     for x in rep['top_train']:
         lines += [f"{x['vid']:<44} learn {f(x['train'])}", f"{'':<44} judge {f(x['test'])}"]
     lines.append('')
