@@ -6,7 +6,7 @@ A coin that fails safety when it crosses is checked again every MC_ALERT_RECHECK
 'Still climbing' then follows these alerts: coins that kept going up after it (runners.py)."""
 import logging, time
 from launch_risk.features import SUPPLY
-from . import safety as safety_mod
+from . import safety as safety_mod, onchain
 from .hot import buy_activity
 
 log = logging.getLogger('mc_alerts')
@@ -63,9 +63,17 @@ class McAlerts:
             safe = safety_mod.evaluate(L, now, creator, cfg, n24, hist, mayhem=bool(meta.get('mayhem')))
             if not safe['passed']:
                 continue                                  # checked again in MC_ALERT_RECHECK_SEC while it stays up
+            oc = None
+            if meta.get('adopted'):                       # launch missed by the feed: our trades lack the first buys, read holders on-chain
+                oc = await self.onchain_holders(m, creator, L)
+                if oc is None or oc.get('ok') is None:
+                    continue                              # unknown holders: try again later rather than call it healthy
+                safe = safety_mod.evaluate(L, now, creator, cfg, n24, hist, onchain=oc, mayhem=bool(meta.get('mayhem')))
+                if not safe['passed']:
+                    continue
             if cfg.check_mint_authorities:
                 mint = await safety_mod.mint_check(self.c, cfg.rpc_url, m)
-                safe = safety_mod.evaluate(L, now, creator, cfg, n24, hist, mint=mint, mayhem=bool(meta.get('mayhem')))
+                safe = safety_mod.evaluate(L, now, creator, cfg, n24, hist, mint=mint, onchain=oc, mayhem=bool(meta.get('mayhem')))
                 if not safe['passed']:
                     if any(f['code'] in ('mint_authority_active', 'freeze_authority_active', 'dangerous_token_extensions') for f in safe['fails']):
                         self.done.add(m)                  # will not change
@@ -87,6 +95,15 @@ class McAlerts:
                 live = set(self.store.created)
             self.done &= live
         return n
+
+    async def onchain_holders(self, m, creator, L):
+        price = L[-1]['price']; curve_tokens = L[-1].get('rtok')
+        if curve_tokens is None:
+            curve_tokens = (3.219e10 / price) ** 0.5 - 279_900_000      # x*y=k of the pump.fun SOL curve (as engine.py)
+        try:
+            return await onchain.holders(self.c, self.cfg.rpc_url, m, creator, curve_tokens)
+        except Exception:
+            log.warning('on-chain holders failed for %s', m); return None
 
     def item(self, m, tc, L, meta, safe, now, sol):
         cfg = self.cfg; mt = safe.get('metrics') or {}

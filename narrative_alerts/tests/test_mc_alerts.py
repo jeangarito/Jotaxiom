@@ -138,3 +138,25 @@ class YoungCandidateTest(unittest.TestCase):
         self.assertEqual(e.candidates(now), ['coin'])
         e.hot.sol_usd = 10.0                                          # same coin at $760: waits MIN_AGE
         self.assertEqual(e.candidates(now), [])
+
+
+class AdoptedTest(unittest.TestCase):
+    """Launch missed by the feed: our trades lack the first buys, so the holders come from the chain, as for a narrative rating."""
+    def go(self, oc):
+        t0 = time.time() - 300; L = organic_trades(t0, 120)
+        st = store_with({'coin': L}, t0); st.meta['coin']['adopted'] = True
+        db = DB(os.path.join(tempfile.mkdtemp(), 'a.sqlite')); n = Notifier()
+        a = McAlerts(cfg(), st, db, n, None, Market())
+        async def holders(m, creator, L): return oc
+        a.onchain_holders = holders
+        return asyncio.run(a.step(L[-1]['t'] + 1)), n
+
+    def test_real_holders_block_it(self):
+        self.assertEqual(self.go({'ok': True, 'top10_pct': 76.2, 'dev_hold_pct': 1.0})[0], 0)
+
+    def test_real_holders_set_the_risk(self):
+        k, n = self.go({'ok': True, 'top10_pct': 40.0, 'dev_hold_pct': 1.0})
+        self.assertEqual(k, 1); self.assertEqual(n.items[0]['risk'], 'risky'); self.assertEqual(n.items[0]['top10_pct'], 40.0)
+
+    def test_unknown_holders_wait(self):
+        self.assertEqual(self.go({'ok': None})[0], 0)
