@@ -82,10 +82,11 @@ class QuoteTest(unittest.TestCase):
         st.trades[P].append({'t': now + 30, 'wallet': 'w', 'side': 'buy', 'sol': 1.0, 'tokens': 1e6, 'price': 7e-9, 'sol_curve': True})
         old = eng.onchain.mint_decimals; eng.onchain.mint_decimals = decimals
         try:
-            asyncio.run(e.refresh_quotes(now + 30))
+            for k in range(1, 5):                   # more rounds than the jump guard's 3 confirmations
+                asyncio.run(e.refresh_quotes(now + 30 * k))
         finally:
             eng.onchain.mint_decimals = old
-        self.assertAlmostEqual(st.quotes[P]['sol'], 4e-8)
+        self.assertAlmostEqual(st.quotes[P]['sol'] / 4e-8, 1.0)     # relative: assertAlmostEqual(7e-9, 4e-8) would pass
 
     def test_quote_price_jump_waits_for_confirmation(self):
         # $Hype / $PERPBALL (paired with HYPE): one bad reading of HYPE's price turned a dead coin into 7,830x
