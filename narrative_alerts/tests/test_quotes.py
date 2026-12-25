@@ -68,7 +68,7 @@ class QuoteTest(unittest.TestCase):
         # a coin paired with a fresh pump.fun coin DexScreener does not know yet: priced from that coin's own curve
         P = 'PumpQuote1111111111111111111111111111111pump'; M2 = 'Other22222222222222222222222222222222222pump'
         st.trades[P] = [{'t': now, 'wallet': 'w', 'side': 'buy', 'sol': 1.0, 'tokens': 1e6, 'price': 4e-8, 'sol_curve': True}]
-        st.meta[P] = {'symbol': 'BABY', 'name': 'Baby'}
+        st.meta[P] = {'symbol': 'BABY', 'name': 'Baby'}; st.created[P] = now - 600
         st.trades[M2] = [{**x, 'q': P, 'sol': 0.0, 'price': 0.0, 'sol_curve': False} for x in quote_trades(now - 300, 5)]; st.quote_seen[P] = now
         old = eng.onchain.mint_decimals; eng.onchain.mint_decimals = decimals
         try:
@@ -77,6 +77,15 @@ class QuoteTest(unittest.TestCase):
             eng.onchain.mint_decimals = old
         self.assertEqual(st.quotes[P]['symbol'], 'BABY'); self.assertAlmostEqual(st.quotes[P]['sol'], 4e-8)
         self.assertTrue(all(x['sol_curve'] for x in st.trades[M2]))
+        # $Pilly: an established quote whose DexScreener price is missing for one round keeps its last good price;
+        # its curve (or anything filed under its mint) is never used once it has a price
+        st.trades[P].append({'t': now + 30, 'wallet': 'w', 'side': 'buy', 'sol': 1.0, 'tokens': 1e6, 'price': 7e-9, 'sol_curve': True})
+        old = eng.onchain.mint_decimals; eng.onchain.mint_decimals = decimals
+        try:
+            asyncio.run(e.refresh_quotes(now + 30))
+        finally:
+            eng.onchain.mint_decimals = old
+        self.assertAlmostEqual(st.quotes[P]['sol'], 4e-8)
 
     def test_quote_price_jump_waits_for_confirmation(self):
         # $Hype / $PERPBALL (paired with HYPE): one bad reading of HYPE's price turned a dead coin into 7,830x

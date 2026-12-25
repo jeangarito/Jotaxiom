@@ -384,11 +384,16 @@ class Engine:
                 if dec is None:
                     continue
             usd, symbol, name = prices.get(q) or (None, None, None)
+            if not usd and info.get('sol'):
+                continue             # DexScreener gave nothing this round: keep the last good price, never fall back to a curve
             if not usd and sol:      # a fresh pump.fun coin used as quote, unknown to DexScreener: its price on its own curve
                 with self.store.lock:
                     Lq = self.store.trades.get(q) or []; mq = self.store.meta.get(q) or {}
-                    # only a coin we saw launched on pump.fun: trades filed under an established token's mint are not its price
-                    if mq and Lq and Lq[-1]['price'] > 0 and Lq[-1].get('sol_curve', True) and not Lq[-1].get('q'):
+                    tq = self.store.created.get(q); migrated = q in self.store.migrated
+                    # only a young coin we saw launched on pump.fun, still on its curve: trades filed under an established
+                    # token's mint are not its price
+                    if (mq and tq and now - tq < 3 * 3600 and not migrated and Lq and Lq[-1]['price'] > 0
+                            and Lq[-1].get('sol_curve', True) and not Lq[-1].get('q')):
                         usd, symbol, name = Lq[-1]['price'] * sol, mq.get('symbol'), mq.get('name')
             if usd and sol:
                 if not self._quote_price_ok(q, usd / sol, info.get('sol'), symbol or info.get('symbol')):
