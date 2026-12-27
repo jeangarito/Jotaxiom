@@ -3,7 +3,7 @@ and one hour later the same post is updated with what happened and a short resul
 so the channel is an honest track record. Needs only DISCORD_WEBHOOK_URL (no bot account). Never logs the URL (it is a secret)."""
 import json, logging, time
 import httpx
-from .safety import safety_line, dev_dumped, DEV_DUMP_LINE, same_name_line
+from .safety import safety_line, dev_dumped, DEV_DUMP_LINE, same_name_line, warning_lines
 from .tiers import INFO, at_least
 
 log = logging.getLogger('discord')
@@ -78,7 +78,8 @@ class Discord:
                                                      f"{x.get('views') or 0:,} views · {x.get('likes') or 0:,} likes", 'inline': False})
         q = ev.get('quote') or d.get('quote')
         desc = (n.get('summary') or '') + (f"\n💱 Paired with {q.get('symbol') or 'a token'}, not SOL" if q else '') \
-            + ('\n🏛 Launched on Stonk.fun' if lp == 'stonk' else '')
+            + ('\n🏛 Launched on Stonk.fun' if lp == 'stonk' else '') \
+            + ''.join(f'\n**{l}**' for l in warning_lines((d.get('safety') or {}).get('warnings')))
         fields.append({'name': 'Links', 'value': self._links(ev['mint'], lp), 'inline': False})
         fields.append({'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False})
         return {'title': f"{t['emoji']} {t['label']} · ${ev.get('symbol') or ''} ({ev['score']:.0f}/100)",
@@ -94,7 +95,7 @@ class Discord:
                   {'name': 'Links', 'value': self._links(i['mint'], lp), 'inline': False},
                   {'name': 'Result after 1 hour', 'value': '⏳ pending', 'inline': False}]
         return {'title': f"📈 Still climbing · ${i.get('symbol') or ''} — {i.get('name') or ''}"[:250],
-                'description': (f'Rated {tier.lower()}, ' if tier else 'Alerted as buying now at $5k, ' if i.get('from_mc_alert') else 'Not rated (no X link in the token), ' if i.get('no_x_link') else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else '') + (f'\n**{same_name_line(i)}**' if i.get('same_name') else ''),
+                'description': (f'Rated {tier.lower()}, ' if tier else 'Alerted as buying now at $5k, ' if i.get('from_mc_alert') else 'Not rated (no X link in the token), ' if i.get('no_x_link') else '') + f"already up {i['x']}x: late entries can fall fast." + (f'\n**{DEV_DUMP_LINE}**' if dev_dumped(i) else '') + (f'\n**{same_name_line(i)}**' if i.get('same_name') else '') + ''.join(f'\n**{l}**' for l in warning_lines(i.get('safety_warnings'))),
                 'color': GREEN, 'fields': fields, 'footer': {'text': f"{i['mint']} · {safety_line(i)} · facts, not advice"},
                 'timestamp': _iso(time.time())}
 
@@ -106,6 +107,7 @@ class Discord:
         tier = INFO.get(i.get('tier') or '', {})
         desc = holders + (f"\n💱 Paired with {q.get('symbol') or 'a token'}, not SOL" if q.get('mint') else '') \
             + (f"\n{tier['emoji']} Already rated: {tier['label'].lower()}" if tier else '') \
+            + ''.join(f'\n**{l}**' for l in i.get('warning_lines') or []) \
             + '\nPeople are buying: it can keep going or dump. Your call.'
         fields = [{'name': 'MC at alert', 'value': usd(i.get('mc_usd')), 'inline': True},
                   {'name': 'Age', 'value': f"{int((i.get('age_s') or 0) // 60)} min", 'inline': True},

@@ -61,6 +61,20 @@ class EngineTest(unittest.TestCase):
         self.assertIn('href="https://pump.fun/coin/MINT1"><b>See on pump</b>', txt); self.assertIn('jotax5 in the pump app', alert_text(row, 'u', 'jotax5'))
         self.assertEqual(cfg(pump_link='https://pump.fun/coin/{mint}?ref=jotax5').pump_url('M'), 'https://pump.fun/coin/M?ref=jotax5')
 
+    def test_x_account_warning_reaches_claude_and_the_call(self):
+        import tests.test_engine_app as me
+        real = me.FakeX.read
+        async def bought(self_, link):
+            x = await real(self_, link); x['likes'] = 3; return x      # 12,000 followers, 3 likes
+        me.FakeX.read = bought
+        try:
+            _e, row, _n, judge = self.run_engine(90)
+        finally:
+            me.FakeX.read = real
+        self.assertIn('x_followers_mismatch', [w['code'] for w in row['data']['safety']['warnings']])
+        self.assertIn('followers look bought', judge.calls[0]['x']['account_warnings'][0])
+        self.assertIn('X account', alert_text(row, 'u'))
+
     def test_weak_story_no_alert(self):
         _e, row, notifier, _j = self.run_engine(15)
         self.assertIn(row['tier'], ('low', 'very_bad', 'regular')); self.assertEqual(notifier.sent, [])

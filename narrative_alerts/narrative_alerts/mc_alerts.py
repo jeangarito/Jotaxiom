@@ -117,6 +117,7 @@ class McAlerts:
                 'buyers': mt.get('unique_buyers'), 'trades': mt.get('n_trades'), 'top10_pct': mt.get('top10_pct'),
                 'bundle_pct': mt.get('bundle_pct'), 'risk': risk_of(mt, cfg),
                 'net_buy_sol_5m': a.get('net_buy_sol'), 'buyers_5m': a.get('buyers'),
-                'warnings': [w['code'] for w in safe.get('warnings') or []], 'launchpad': meta.get('launchpad'),
+                'warnings': [w['code'] for w in safe.get('warnings') or []],
+                'warning_lines': safety_mod.warning_lines(safe.get('warnings')), 'launchpad': meta.get('launchpad'),
                 'quote': {'mint': q, 'symbol': qi.get('symbol'), 'name': qi.get('name')} if q else None,
                 'tier': rated.get('tier'), 'score': rated.get('score')}

@@ -3,7 +3,7 @@ the rating, also after they moved to PumpSwap. Prices from DexScreener (one call
 RUNNERS_ENTER_X times its market cap at the rating while still rising over the last hour, and leaves when it falls under
 RUNNERS_STAY_X or drops RUNNERS_MAX_DRAWDOWN from the best level seen on the board."""
 import json, logging, time
-from .safety import BOT_WARNINGS
+from .safety import BOT_WARNINGS, X_WARNINGS
 
 log = logging.getLogger('runners')
 
@@ -132,7 +132,8 @@ class RunnerBoard:
             return out
         bots = [w['code'] for w in s['warnings'] if w['code'] in BOT_WARNINGS]
         out = {**i, 'safety_rechecked': True, 'safety_fresh': bool(s.get('fresh')), 'safety_checked_t': now,
-               'safety_warnings': [w['code'] for w in s['warnings']]}
+               'safety_warnings': [w['code'] for w in s['warnings']]
+                                  + [c for c in (i.get('safety_warnings') or []) if c in X_WARNINGS]}
         if not s['passed'] or bots:
             self._hold(i, [f['code'] for f in s['fails']] + bots, now)
             out['safe'] = False

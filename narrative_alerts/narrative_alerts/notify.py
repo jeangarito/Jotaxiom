@@ -2,7 +2,7 @@
 import asyncio, hmac, html, json, logging, time
 from .clients import key_hash
 import httpx
-from .safety import safety_line, dev_dumped, DEV_DUMP_LINE, same_name_line
+from .safety import safety_line, dev_dumped, DEV_DUMP_LINE, same_name_line, warning_lines
 from .tiers import INFO, ORDER, at_least
 
 log = logging.getLogger('notify')
@@ -30,6 +30,7 @@ def alert_text(ev: dict, pump_url: str | None = None, ref_code: str = '') -> str
     w = [x_['code'].replace('_', ' ') for x_ in (d.get('safety') or {}).get('warnings', [])]
     if w:
         lines.append('⚠️ ' + e(', '.join(w)))
+    lines.extend(f'<b>{e(l)}</b>' for l in warning_lines((d.get('safety') or {}).get('warnings')))
     lines.append(f"✅ Safety checks passed\n<code>{ev['mint']}</code>")
     if stonk:
         lines.insert(2, '🏛 Launched on Stonk.fun')
@@ -58,6 +59,7 @@ def runner_text(i: dict, link: str, ref_code: str = '') -> str:
              (f'Rated: {e(tier)} · ' if tier else 'Buying now alert at $5k · ' if i.get('from_mc_alert') else 'Not rated (no X link in the token) · ' if i.get('no_x_link') else '') + safety_line(i),
              f'<b>{DEV_DUMP_LINE}</b>' if dev_dumped(i) else '',
              f'<b>{same_name_line(i)}</b>' if i.get('same_name') else '',
+             *[f'<b>{e(l)}</b>' for l in warning_lines(i.get('safety_warnings'))],
              f"<i>Already up {i['x']}x: late entries can fall fast. Facts, not advice.</i>",
              f"<code>{i['mint']}</code>",
              f'<a href="{e(link)}"><b>See on {"Stonk" if i.get("launchpad") == "stonk" else "pump"}</b></a> · '
@@ -82,6 +84,7 @@ def mc_alert_text(i: dict, link: str, ref_code: str = '') -> str:
              f"Crossed <b>${fmt(i.get('mc_usd'))}</b> MC · age {int((i.get('age_s') or 0) // 60)} min · {i.get('buyers')} buyers"
              + (f" · {i['net_buy_sol_5m']:+.1f} SOL net 5 min" if i.get('net_buy_sol_5m') is not None else ''),
              mc_alert_line(i),
+             *[f'<b>{e(l)}</b>' for l in i.get('warning_lines') or []],
              f"💱 Paired with {e(q.get('symbol') or 'a token')}, not SOL" if q.get('mint') else '',
              "<i>People are buying: it can keep going or dump. Your call. Facts, not advice.</i>",
              f"<code>{i['mint']}</code>",

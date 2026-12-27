@@ -60,7 +60,71 @@ def dev_dumped(i: dict) -> bool:
     return 'dev_dumped' in (i.get('safety_warnings') or [])
 
 
-BOT_WARNINGS = ('bot_wallets', 'dust_buys')     # hold back 'Still climbing' alerts
+BOT_WARNINGS = ('bot_wallets', 'dust_buys')
+X_WARNINGS = ('x_followers_mismatch', 'x_account_recycled')     # from the X read: kept when safety is checked again
+
+# warnings that get their own line in the posts (the others are listed as codes, or not shown)
+WARNING_LINES = {
+    'no_outside_sells': '⚠️ Nobody has sold yet: {detail}. Check you can sell before buying big',
+    'x_followers_mismatch': '⚠️ X account: {detail}',
+    'x_account_recycled': '⚠️ X account: {detail}',
+}
+
+
+def warning_lines(warnings) -> list[str]:
+    """Readable lines for the warnings in WARNING_LINES. warnings: dicts with code/detail, or bare codes."""
+    out = []
+    for w in warnings or []:
+        code, detail = (w.get('code'), w.get('detail') or '') if isinstance(w, dict) else (w, '')
+        if code in WARNING_LINES:
+            if not detail:
+                detail = {'no_outside_sells': 'every wallet is still holding',
+                          'x_followers_mismatch': 'the followers look bought (posts get almost no likes)',
+                          'x_account_recycled': 'an old account renamed for this coin'}[code]
+            out.append(WARNING_LINES[code].format(detail=detail))
+    return out
+
+
+def outside_sells(trades, creator) -> tuple[int, int]:
+    """(wallets other than the creator that bought, of those or others: wallets that sold)."""
+    buyers, sellers = set(), set()
+    for x in trades:
+        if x['wallet'] == creator:
+            continue
+        (buyers if x['side'] == 'buy' else sellers).add(x['wallet'])
+    return len(buyers), len(sellers)
+
+
+def x_account_warnings(x: dict | None, symbol: str | None, name: str | None, now: float, cfg=None) -> list[dict]:
+    """Signs that the token's X account is bought or recycled: many followers but almost no likes, or an account named after
+    the coin that was created long before it. Only the token's own link is checked (a linked viral post by someone else is not)."""
+    if not x or x.get('kind') not in ('tweet', 'profile'):
+        return []
+    a = x.get('author') or {}
+    out = []
+    min_f = getattr(cfg, 'x_bought_min_followers', 5000)
+    followers = a.get('followers') or 0
+    if followers >= min_f:
+        if x.get('kind') == 'tweet':
+            likes = x.get('likes') or 0
+            age = now - x['created_ts'] if x.get('created_ts') else None
+            if age is not None and age >= 600 and likes < max(3, followers * getattr(cfg, 'x_bought_min_like_ratio', 0.0005)):
+                out.append({'code': 'x_followers_mismatch',
+                            'detail': f"@{a.get('handle') or '?'} has {followers:,} followers but this post got {likes} likes: followers look bought"})
+        elif x.get('tweets') is not None and x['tweets'] <= 10:
+            out.append({'code': 'x_followers_mismatch',
+                        'detail': f"@{a.get('handle') or '?'} has {followers:,} followers but only {x['tweets']} posts: followers look bought"})
+    joined = a.get('joined_ts')
+    min_days = getattr(cfg, 'x_recycled_min_days', 180)
+    if joined and now - joined >= min_days * 86400:
+        acct = ((a.get('handle') or '') + ' ' + (a.get('name') or '')).lower()
+        keys = {k.strip().lower().lstrip('$') for k in (symbol, name) if k}
+        if any(len(k) >= 3 and k.isascii() and k in acct for k in keys):
+            from datetime import datetime, timezone
+            year = datetime.fromtimestamp(joined, timezone.utc).strftime('%b %Y')
+            out.append({'code': 'x_account_recycled',
+                        'detail': f"@{a.get('handle') or '?'} is named after the coin but was created in {year}: likely an old account bought or renamed"})
+    return out     # hold back 'Still climbing' alerts
 
 
 def dev_dump(trades, creator, window_s):
@@ -140,6 +204,9 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
                                                f"within {cfg.dev_dump_window_s / 60:g} min of launch")
     if not dumped and f.get('dev_sold_frac') is not None and f['dev_sold_frac'] >= 0.9:
         warn('dev_sold', 'the creator already sold 90%+ of their buy (common; community takeover possible)')
+    ob, os_ = outside_sells(trades, creator)
+    if ob >= getattr(cfg, 'no_sells_min_buyers', 25) and os_ == 0:
+        warn('no_outside_sells', f"{ob} wallets bought and none has sold")
     if (f.get('early_sellers_frac') or 0) >= 0.7:
         warn('early_buyers_exiting', f"{round(100 * f['early_sellers_frac'])}% of the first 10 buyers already sold")
 
@@ -175,6 +242,7 @@ def evaluate(trades, now, creator, cfg, creator_tokens_24h=0, creator_history=No
     metrics['dev_hold_pct'] = None if dev_hold is None else round(dev_hold, 2)
     metrics['creator_tokens_24h'] = creator_tokens_24h
     metrics['mayhem'] = bool(mayhem)
+    metrics['outside_buyers'], metrics['outside_sellers'] = ob, os_
     metrics['volume_10m'] = vq
     if dd:
         metrics['dev_dump'] = {'buy_pct': round(dd[0], 2), 'sold_frac_in_window': round(dd[1], 3)}

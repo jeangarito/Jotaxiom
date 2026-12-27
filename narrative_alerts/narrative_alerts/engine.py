@@ -315,6 +315,9 @@ class Engine:
         same_x = sum(1 for m, t in seen.items() if m != mint and t > now - 86400)
         x, mentions = await asyncio.gather(self.x.read(link), self.x.mentions(mint, base['symbol'] or ''))
         eng = engagement(x, mentions, now)
+        xw = safety_mod.x_account_warnings(x, base['symbol'], base['name'], now, cfg)
+        if xw:      # shown with the call, kept for Still climbing; Claude sees them too
+            safe = {**safe, 'warnings': safe['warnings'] + xw}
         imgs = []
         for url in ([(meta or {}).get('image')] + ((x or {}).get('images') or []))[:3]:
             img = await fetch_image(self.c, url, cfg.ipfs_gateway) if url else None
@@ -332,6 +335,8 @@ class Engine:
                               'data': {'safety': safe, 'meta': meta, 'x': x, 'same_x_post': same_x, 'copies': copies}})
             return None
         ctx = build_context(base, meta, x, {**copies, 'same_x': same_x})
+        if xw and ctx.get('x'):
+            ctx['x']['account_warnings'] = [w['detail'] for w in xw]
         self.claude_calls.append(now)
         read = await self.judge.judge(ctx, imgs[:2])
         cost = getattr(self.judge, 'last_cost', None)

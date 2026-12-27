@@ -133,6 +133,12 @@ class Config:
     # bot activity in the last 10 minutes (warnings when rating; they hold back 'Still climbing' alerts)
     max_busy_wallet_share: float = field(default_factory=lambda: _f('MAX_BUSY_WALLET_SHARE', 0.5))
     max_dust_buy_share: float = field(default_factory=lambda: _f('MAX_DUST_BUY_SHARE', 0.10))
+    # warning "nobody has sold yet": this many wallets (not the creator) bought and none of them sold
+    no_sells_min_buyers: int = field(default_factory=lambda: int(_f('NO_SELLS_MIN_BUYERS', 25)))
+    # bought / recycled X account: followers but almost no likes, or a coin-named account older than this
+    x_bought_min_followers: int = field(default_factory=lambda: int(_f('X_BOUGHT_MIN_FOLLOWERS', 5000)))
+    x_bought_min_like_ratio: float = field(default_factory=lambda: _f('X_BOUGHT_MIN_LIKE_RATIO', 0.0005))
+    x_recycled_min_days: float = field(default_factory=lambda: _f('X_RECYCLED_MIN_DAYS', 180))
     check_mint_authorities: bool = field(default_factory=lambda: _b('CHECK_MINT_AUTHORITIES', True))
 
     # narrative scoring
