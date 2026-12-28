@@ -17,6 +17,8 @@ WSOL = 'So11111111111111111111111111111111111111112'
 # coins paired with HYPE into 7,000x moves.
 REFERENCE_QUOTES = {WSOL, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'}
 
+YOUNG_PAIR_S = 1800          # pools younger than this are ignored when an older one has real liquidity
+
 
 def parse_dexscreener(pairs, mint):
     """The most liquid pair whose base token is this mint -> plain dict, or None."""
@@ -27,6 +29,13 @@ def parse_dexscreener(pairs, mint):
         return None
     ref = [p for p in mine if (p.get('quoteToken') or {}).get('address') in REFERENCE_QUOTES]
     mine = ref or mine                   # a pool against SOL or a dollar coin when there is one: other pools can show any price
+    # a pool made minutes ago can show any price and liquidity (seeded one-sided): on Dec 27 2026 a Meteora pool created 8 s
+    # before the snapshot gave $HEDWIG an $857k peak; today it holds $0.05. Older pools with real liquidity win over it.
+    liq_of = lambda p: float((p.get('liquidity') or {}).get('usd') or 0)
+    cutoff = (time.time() - YOUNG_PAIR_S) * 1000
+    settled = [p for p in mine if (p.get('pairCreatedAt') or 0) < cutoff]
+    if any(liq_of(p) >= 5000 for p in settled):
+        mine = settled
     p = max(mine, key=lambda p: float((p.get('liquidity') or {}).get('usd') or 0))
     num = lambda v: float(v) if v not in (None, '') else None
     dex = p.get('dexId') or ''

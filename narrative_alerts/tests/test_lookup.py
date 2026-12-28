@@ -114,3 +114,20 @@ class LookupTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class YoungPairTest(unittest.TestCase):
+    def pair(self, dex, liq, mc, age_s):
+        return {'baseToken': {'address': 'H'}, 'quoteToken': {'address': 'So11111111111111111111111111111111111111112'}, 'dexId': dex,
+                'liquidity': {'usd': liq}, 'marketCap': mc, 'priceUsd': '1', 'priceNative': '1', 'pairCreatedAt': (time.time() - age_s) * 1000}
+
+    def test_new_pool_does_not_beat_the_real_one(self):
+        # the Hedwig case: a pool seconds old showing a big liquidity and an absurd market cap
+        pairs = [self.pair('pumpswap', 28_000, 150_000, 40_000), self.pair('meteora', 90_000, 857_000, 8)]
+        self.assertEqual(parse_dexscreener(pairs, 'H')['mc_usd'], 150_000)
+
+    def test_just_migrated_pool_is_used(self):
+        # right after migration the only pool with liquidity is new: the old curve pair has none
+        pairs = [self.pair('pumpfun', 0, 60_000, 3000), self.pair('pumpswap', 12_000, 70_000, 60)]
+        self.assertEqual(parse_dexscreener(pairs, 'H')['mc_usd'], 70_000)
+
