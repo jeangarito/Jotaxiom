@@ -209,6 +209,18 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
         hours = max(1, min(hours, 24 * 30))
         return {'hours': hours, **scanner_mod.report(db.scan_trades(time.time() - hours * 3600))}
 
+    @app.get('/api/scan/page')
+    async def scan_page(req: Request, hours: int = 168):
+        admin(req)
+        hours = max(1, min(hours, 24 * 30))
+        try:
+            sol = await market.sol_usd() if market else None
+        except Exception:
+            sol = None
+        return {'hours': hours, 'enabled': bool(cfg.scan_paper), 'fee_pct': cfg.scan_fee_pct, 'tx_sol': cfg.scan_tx_cost_sol,
+                'add_sol': cfg.scan_add_sol, 'whale_sol': cfg.scan_whale_sol, 'stop_pct': cfg.scan_stop_pct,
+                **scanner_mod.page(db.scan_trades(time.time() - hours * 3600), cfg.scan_size_sol, cfg.scan_start_sol, sol)}
+
     @app.get('/api/lab')
     async def lab_results(req: Request, days: float = 7):
         admin(req)

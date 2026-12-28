@@ -38,8 +38,8 @@ class Rules:
         self.whale_sol = g('whale_sol', 3.0)
         self.add_sol = g('add_sol', 0.5)
         self.hold_s = g('max_hold_min', 60.0) * 60
-        self.fee = (kw.get('fee_pct') if 'fee_pct' in kw else getattr(cfg, 'shadow_fee_pct', 1.25)) / 100
-        self.tx_cost = kw.get('tx_cost_sol', getattr(cfg, 'shadow_tx_cost_sol', 0.0005))
+        self.fee = (kw.get('fee_pct') if 'fee_pct' in kw else getattr(cfg, 'scan_fee_pct', getattr(cfg, 'shadow_fee_pct', 1.25))) / 100
+        self.tx_cost = kw.get('tx_cost_sol', getattr(cfg, 'scan_tx_cost_sol', getattr(cfg, 'shadow_tx_cost_sol', 0.0005)))
         self.latency = kw.get('latency_s', getattr(cfg, 'shadow_latency_s', 2.0))
 
     @property
@@ -236,6 +236,33 @@ def report(rows: list[dict]) -> dict:
     return {'trades_simulated': len(rows), 'table': table,
             'note': 'Owner Terminal rules on every pump.fun coin seen from launch: fills 2 s late, pump.fun fee both ways, own '
                     'price impact. No real orders. A positive average over a full week would be the first sign of an edge.'}
+
+
+def page(rows: list[dict], size_sol: float, start_sol: float, sol_usd: float | None, limit: int = 300) -> dict:
+    """The Paper page: a fake wallet that starts with start_sol and books each trade when it ends (entry + hold), its balance
+    over time, the summary and the latest trades. Trades made with another size (an older SCAN_SIZE_SOL) are left out, so the
+    wallet only counts trades of the current size."""
+    res = [{'mint': r['mint'], **r['result']} for r in rows if (r['result'].get('cost_sol') or 0) >= 0.95 * size_sol
+           and (r['result'].get('cost_sol') or 0) <= 2.5 * size_sol]
+    for x in res:
+        x['exit_t'] = (x.get('entry_t') or 0) + (x.get('hold_s') or 0)
+    res.sort(key=lambda x: x['exit_t'])
+    bal, low, high, curve = start_sol, start_sol, start_sol, []
+    for x in res:
+        bal += x['pnl_sol']; low = min(low, bal); high = max(high, bal)
+        curve.append([round(x['exit_t']), round(bal, 4)])
+    rets = [x['ret_pct'] for x in res]
+    pnl = round(bal - start_sol, 4)
+    best = max(res, key=lambda x: x['ret_pct'], default=None)
+    keep = ('mint', 'symbol', 'entry_t', 'exit_t', 'ret_pct', 'pnl_sol', 'cost_sol', 'entry_mc_usd', 'age_at_entry_s', 'exits',
+            'hold_s', 'peak_x', 'added', 'quoted')
+    return {'size_sol': size_sol, 'start_sol': start_sol, 'balance_sol': round(bal, 4), 'pnl_sol': pnl,
+            'pnl_usd': round(pnl * sol_usd, 2) if sol_usd else None, 'sol_usd': sol_usd, 'trades': len(res),
+            'wins': sum(1 for v in rets if v > 0), 'avg_ret_pct': round(statistics.mean(rets), 1) if rets else None,
+            'median_ret_pct': round(statistics.median(rets), 1) if rets else None,
+            'best': {k: best.get(k) for k in ('symbol', 'ret_pct', 'mint')} if best else None,
+            'lowest_sol': round(low, 4), 'highest_sol': round(high, 4), 'curve': curve,
+            'items': [{k: x.get(k) for k in keep} for x in reversed(res[-limit:])]}
 
 
 def format_table(rep: dict) -> str:
