@@ -192,12 +192,12 @@ def connect_kwargs(via=None):
     return kw
 
 
-async def listen(store, url, log=print, silence_s=20.0, via=None):
+async def listen(store, url, log=print, silence_s=20.0, via=None, tag=''):
     """Keeps a logsSubscribe connection to the pump.fun program; reconnects with backoff (1, 2, 4 ... 15 s); records each outage as a gap.
     silence_s: no message for this long -> the connection is considered mute and is replaced. Never prints the URL query (API keys).
     via: 'host:port' of a tunnel to the server (see connect_kwargs)."""
     import websockets
-    name = url.split('?')[0] + (' via tunnel' if via else ''); backoff = 1.0
+    name = url.split('?')[0] + (' via tunnel' if via else '') + (f' {tag}' if tag else ''); backoff = 1.0
     while True:
         down_since = time.time()
         try:
@@ -232,7 +232,7 @@ async def _rpc(client, url, method, params, tries=3):
     return None
 
 
-async def listen_launchlab(store, ws_url, rpc_url, platform=STONK_PLATFORM, launchpad='stonk', log=print, silence_s=300.0, workers=3):
+async def listen_launchlab(store, ws_url, rpc_url, platform=STONK_PLATFORM, launchpad='stonk', log=print, silence_s=300.0, workers=3, via=None):
     """Follows one launchpad built on Raydium LaunchLab (logsSubscribe on its platform_config account, which every launch and
     curve trade of that launchpad mentions). LaunchLab events carry neither the mint nor the trader, so each new pool is read once
     (getAccountInfo) and each successful trade costs one getTransaction for its signer. Stonk.fun does a few trades a minute."""
@@ -276,7 +276,7 @@ async def listen_launchlab(store, ws_url, rpc_url, platform=STONK_PLATFORM, laun
         try:
             while True:
                 try:
-                    async with websockets.connect(ws_url, max_size=None, ping_interval=20, ping_timeout=30, open_timeout=20) as ws:
+                    async with websockets.connect(ws_url, **connect_kwargs(via)) as ws:
                         await ws.send(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'logsSubscribe', 'params': [{'mentions': [platform]}, {'commitment': 'confirmed'}]}))
                         log(f'{launchpad}: connected to {name}'); backoff = 1.0
                         while True:
