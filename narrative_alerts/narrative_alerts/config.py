@@ -108,6 +108,8 @@ class Config:
     scan_fee_pct: float = field(default_factory=lambda: _f('SCAN_FEE_PCT', 2.25))
     scan_tx_cost_sol: float = field(default_factory=lambda: _f('SCAN_TX_SOL', 0.0042))
     scan_start_sol: float = field(default_factory=lambda: _f('SCAN_START_SOL', 20))      # fake wallet on the Paper page
+    # reset of the fake wallet: only trades from this moment on count (unix time or YYYY-MM-DDTHH:MM in UTC; empty = all)
+    scan_wallet_since: str = field(default_factory=lambda: _s('SCAN_WALLET_SINCE', ''))
     # strategy lab (lab.py): a grid of strategies plus the owner's rules on every coin, fake $100 wallets, real costs
     lab: bool = field(default_factory=lambda: _b('LAB', True))
     lab_start_usd: float = field(default_factory=lambda: _f('LAB_START_USD', 100))

@@ -527,7 +527,7 @@ async function renderPaper(hours) {
     ${r.enabled ? '' : '<div class="panel warn">Scanner paper is off (SCAN_PAPER=false): no new trades are being simulated.</div>'}
     <div class="panel"><h3>Fake wallet · ${r.size_sol} SOL per trade</h3>
       <div class="big ${r.pnl_sol >= 0 ? 'good' : 'bad'}">${sol(r.balance_sol)}</div>
-      <div class="note">${r.pnl_sol >= 0 ? '+' : '−'}${Math.abs(r.pnl_sol).toFixed(2)} SOL${usdOf(r.pnl_sol)} from ${r.start_sol} SOL · lowest ${sol(r.lowest_sol)} · highest ${sol(r.highest_sol)}</div>
+      <div class="note">${r.pnl_sol >= 0 ? '+' : '−'}${Math.abs(r.pnl_sol).toFixed(2)} SOL${usdOf(r.pnl_sol)} from ${r.start_sol} SOL · lowest ${sol(r.lowest_sol)} · highest ${sol(r.highest_sol)}${r.wallet_since ? ` · reset ${when(r.wallet_since)}` : ''}</div>
       ${r.trades ? `<div class="chart" id="pChart"></div>` : '<p class="empty" style="padding:30px 10px">No trades yet in this period. Each coin is replayed about 2 hours after its launch, so the first trades show up about 2 hours after the scanner starts.</p>'}
     </div>
     <div class="grid" style="margin-bottom:12px">

@@ -238,6 +238,24 @@ def report(rows: list[dict]) -> dict:
                     'price impact. No real orders. A positive average over a full week would be the first sign of an edge.'}
 
 
+def since_t(v) -> float:
+    """SCAN_WALLET_SINCE -> unix time (0 = no reset). Unix seconds, or YYYY-MM-DDTHH:MM[:SS] in UTC."""
+    v = str(v or '').strip()
+    if not v:
+        return 0.0
+    try:
+        return float(v)
+    except ValueError:
+        pass
+    from datetime import datetime, timezone
+    for fmt in ('%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(v.rstrip('Z'), fmt).replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            pass
+    return 0.0
+
+
 def page(rows: list[dict], size_sol: float, start_sol: float, sol_usd: float | None, limit: int = 300) -> dict:
     """The Paper page: a fake wallet that starts with start_sol and books each trade when it ends (entry + hold), its balance
     over time, the summary and the latest trades. Trades made with another size (an older SCAN_SIZE_SOL) are left out, so the

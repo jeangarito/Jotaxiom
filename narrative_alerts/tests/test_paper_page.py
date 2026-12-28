@@ -45,5 +45,22 @@ class PaperPageTest(unittest.TestCase):
         self.assertEqual((j['trades'], j['size_sol'], j['start_sol'], j['fee_pct']), (2, 2.0, 20, 2.25))
 
 
+class ResetTest(unittest.TestCase):
+    def test_since(self):
+        self.assertEqual(scanner.since_t(''), 0.0)
+        self.assertEqual(scanner.since_t('2026-12-29T13:45'), 1798551900.0)
+        self.assertEqual(scanner.since_t('1798551900'), 1798551900.0)
+
+    def test_api_counts_only_trades_after_the_reset(self):
+        from fastapi.testclient import TestClient
+        from narrative_alerts.app import create_app
+        db = DB(os.path.join(tempfile.mkdtemp(), 'p.sqlite')); now = time.time()
+        for r in [trade('old', now - 5000, 50), trade('new', now - 1000, -10)]:
+            db.add_scan(r['mint'], r['entry_t'], r['groups'], r['result'])
+        c = TestClient(create_app(cfg(admin_token='', scan_size_sol=2.0, scan_wallet_since=str(now - 2000)), db))
+        j = c.get('/api/scan/page?hours=24').json()
+        self.assertEqual([i['mint'] for i in j['items']], ['new']); self.assertEqual(j['balance_sol'], 19.8)
+
+
 if __name__ == '__main__':
     unittest.main()
