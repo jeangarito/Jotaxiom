@@ -32,6 +32,8 @@ def _s(name, default=''):
 class Config:
     # data
     ws_url: str = field(default_factory=lambda: _s('WS_URL', 'wss://api.mainnet-beta.solana.com'))
+    # 'host:port' of a tunnel to WS_URL's server (e.g. 127.0.0.1:8900, an SSH tunnel through another machine), empty = direct
+    ws_connect_via: str = field(default_factory=lambda: _s('WS_CONNECT_VIA', ''))
     rpc_url: str = field(default_factory=lambda: _s('RPC_URL', 'https://api.mainnet-beta.solana.com'))
     db_path: str = field(default_factory=lambda: _s('DB_PATH', 'narrative_alerts.sqlite'))
     ipfs_gateway: str = field(default_factory=lambda: _s('IPFS_GATEWAYS', 'https://pump.mypinata.cloud/ipfs/,https://gateway.pinata.cloud/ipfs/,https://dweb.link/ipfs/'))

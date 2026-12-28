@@ -301,7 +301,7 @@ async def run(cfg: Config):
     log.info('web app on http://%s:%s | pump.fun via %s | model %s | alerts from tier %s', cfg.host, cfg.port, cfg.ws_url.split('?')[0],
              cfg.anthropic_model, cfg.alert_min_tier)
     extra = [listen_launchlab(store, cfg.ws_url, cfg.stonk_rpc_url, launchpad='stonk', log=log.info)] if cfg.stonk else []
-    await asyncio.gather(server.serve(), listen(store, cfg.ws_url, log=log.info), *extra, engine.run(),
+    await asyncio.gather(server.serve(), listen(store, cfg.ws_url, log=log.info, via=cfg.ws_connect_via or None), *extra, engine.run(),
                          telegram_commands(cfg, db, notifier, client, lambda n: db.feed(limit=n)))
 
 

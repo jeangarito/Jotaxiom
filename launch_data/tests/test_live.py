@@ -160,3 +160,12 @@ class T(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ConnectViaTest(unittest.TestCase):
+    def test_direct_and_through_a_tunnel(self):
+        from launch_risk.live import connect_kwargs
+        self.assertNotIn('host', connect_kwargs())
+        kw = connect_kwargs('127.0.0.1:8900')
+        self.assertEqual((kw['host'], kw['port'], kw['proxy']), ('127.0.0.1', 8900, None))
+        self.assertNotIn('server_hostname', kw)      # TLS still checks the URL's host

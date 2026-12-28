@@ -182,15 +182,26 @@ class LiveStore:
         return (self.meta.get(mint) or {}).get('creator')
 
 
-async def listen(store, url, log=print, silence_s=20.0):
+def connect_kwargs(via=None):
+    """websockets.connect options. via 'host:port' opens the TCP connection there (an SSH tunnel to the real server) while TLS
+    and the Host header still use the URL's host name, so the certificate is checked against the real server."""
+    kw = {'max_size': None, 'ping_interval': 20, 'ping_timeout': 30, 'open_timeout': 20}
+    if via:
+        host, _, port = via.rpartition(':')
+        kw.update(host=host or '127.0.0.1', port=int(port), proxy=None)
+    return kw
+
+
+async def listen(store, url, log=print, silence_s=20.0, via=None):
     """Keeps a logsSubscribe connection to the pump.fun program; reconnects with backoff (1, 2, 4 ... 15 s); records each outage as a gap.
-    silence_s: no message for this long -> the connection is considered mute and is replaced. Never prints the URL query (API keys)."""
+    silence_s: no message for this long -> the connection is considered mute and is replaced. Never prints the URL query (API keys).
+    via: 'host:port' of a tunnel to the server (see connect_kwargs)."""
     import websockets
-    name = url.split('?')[0]; backoff = 1.0
+    name = url.split('?')[0] + (' via tunnel' if via else ''); backoff = 1.0
     while True:
         down_since = time.time()
         try:
-            async with websockets.connect(url, max_size=None, ping_interval=20, ping_timeout=30, open_timeout=20) as ws:
+            async with websockets.connect(url, **connect_kwargs(via)) as ws:
                 await ws.send(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'logsSubscribe', 'params': [{'mentions': [PUMP_PROGRAM]}, {'commitment': 'confirmed'}]}))
                 log(f'connected to {name}'); first = True
                 while True:
