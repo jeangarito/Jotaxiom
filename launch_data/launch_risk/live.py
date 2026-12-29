@@ -259,7 +259,7 @@ async def listen_launchlab(store, ws_url, rpc_url, platform=STONK_PLATFORM, laun
     curve trade of that launchpad mentions). LaunchLab events carry neither the mint nor the trader, so each new pool is read once
     (getAccountInfo) and each successful trade costs one getTransaction for its signer. Stonk.fun does a few trades a minute."""
     import httpx, websockets
-    name = ws_url.split('?')[0]; backoff = 1.0; queue = asyncio.Queue(maxsize=5000); pools = {}
+    name = ws_url.split('?')[0] + (' via tunnel' if via else ''); backoff = 1.0; queue = asyncio.Queue(maxsize=5000); pools = {}
 
     async def pool_info(client, pool):
         if pool in pools: return pools[pool]
