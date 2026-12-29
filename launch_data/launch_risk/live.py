@@ -5,7 +5,7 @@ from .events import PUMP_PROGRAM, WSOL, events_from_logs, launchlab_events_from_
 from .stats import HourlyStats, WINDOW_S
 from .creators import CreatorDB
 
-KEEP_S = 3 * 3600; MAX_TOKENS = 60_000
+KEEP_S = 3 * 3600; MAX_TOKENS = 60_000; MAX_EXPIRED = 100_000
 
 
 class LiveStore:
@@ -16,6 +16,9 @@ class LiveStore:
         self.orphan_creator = {}   # creator from trade events, for tokens whose CreateEvent was missed (disconnection, restart)
         self.orphan_mayhem = set()
         self.orphan_launchpad = {}   # mint -> 'stonk' for orphan coins of another launchpad
+        # coins past their window (seen live and older than keep_s, or orphans too old to adopt): their later trades are ignored,
+        # otherwise an old coin still trading on the curve came back as an orphan whose trade list grew without end (Dec 2026)
+        self.expired = collections.OrderedDict()
         # coins paired with a token other than SOL (USDC, a tokenized stock, another coin): their trades come in that token.
         # quotes[mint] = {'symbol', 'decimals', 'sol': SOL per whole quote token}, filled by whoever knows prices (set_quote);
         # until then their trades are kept unpriced (sol 0, sol_curve False) and priced when the quote's price arrives.
@@ -42,7 +45,11 @@ class LiveStore:
                     self._creators[e['creator']].append((t, m)); self.trades.setdefault(m, [])
                     if m not in self.created or self.created[m] == t: self._pending.append((t, m))
                 elif kind == 'M':
-                    self.migrated.setdefault(m, t); self.creator_db.migrated(m, t)
+                    if m not in self.expired: self.migrated.setdefault(m, t)
+                    self.creator_db.migrated(m, t)
+                elif kind == 'T' and m in self.expired:
+                    self.expired.move_to_end(m)      # still trading: keep it marked, ignore the trade
+                    if e.get('quote_mint'): self.quote_seen[e['quote_mint']] = t
                 elif kind == 'T' and e['vtok'] > 0 and e.get('quote_mint') and e.get('vquote_raw'):
                     q = e['quote_mint']; self.quote_seen[q] = t
                     L = self.trades.setdefault(m, [])
@@ -110,6 +117,8 @@ class LiveStore:
                 self.orphan_creator.pop(m, None); self.orphan_launchpad.pop(m, None)
                 self._creators[e['creator']].append((t, m)); self._pending.append((t, m))
                 self._prune(t); return 1
+            if m in self.expired:
+                self.expired.move_to_end(m); return 0
             if e.get('status'): self.migrated.setdefault(m, t)
             buy = e['side'] == 'buy'
             qamt = e['amount_in'] if buy else e['amount_out']; tok = (e['amount_out'] if buy else e['amount_in']) / bdec
@@ -148,12 +157,25 @@ class LiveStore:
         cut = now - self.keep_s
         while self.trades and len(self.trades) > self.max_tokens: self._drop(next(iter(self.trades)))
         old = [m for m, t in list(self.created.items()) if t < cut]
-        for m in old: self._drop(m)
+        for m in old: self.expire(m)
         if now - getattr(self, '_orphan_prune_t', 0) > 60:     # tokens whose CreateEvent we never saw: drop when quiet for keep_s
             self._orphan_prune_t = now
             for m in [m for m, L in list(self.trades.items()) if m not in self.created and (not L or L[-1]['t'] < cut)]: self._drop(m)
+            for m, L in list(self.trades.items()):      # an orphan keeps only its last keep_s of trades
+                if m not in self.created and L and L[0]['t'] < cut:
+                    self.trades[m] = [x for x in L if x['t'] >= cut]
+            for m in [m for m, t in list(self.migrated.items()) if t < cut and m not in self.created and m not in self.trades]:
+                self.migrated.pop(m, None)       # migrations of coins we hold nothing else about
         self.gaps = [g for g in self.gaps if g >= cut]
         for q in [q for q, t in self.quote_seen.items() if t < cut]: self.quote_seen.pop(q, None)
+
+    def expire(self, m):
+        """Forget a coin past its window and ignore its later trades (no lock: callers hold it, or use expire_locked)."""
+        self._drop(m); self.expired[m] = None; self.expired.move_to_end(m)
+        while len(self.expired) > MAX_EXPIRED: self.expired.popitem(last=False)
+
+    def expire_locked(self, m):
+        with self.lock: self.expire(m)
 
     def _drop(self, m):
         self.trades.pop(m, None); self.created.pop(m, None); self.migrated.pop(m, None); self.meta.pop(m, None); self.orphan_creator.pop(m, None); self.orphan_mayhem.discard(m); self.orphan_launchpad.pop(m, None)

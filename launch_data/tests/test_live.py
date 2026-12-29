@@ -169,3 +169,24 @@ class ConnectViaTest(unittest.TestCase):
         kw = connect_kwargs('127.0.0.1:8900')
         self.assertEqual((kw['host'], kw['port'], kw['proxy']), ('127.0.0.1', 8900, None))
         self.assertNotIn('server_hostname', kw)      # TLS still checks the URL's host
+
+
+class OldCoinsTest(unittest.TestCase):
+    """A coin past keep_s that keeps trading must not come back as an orphan whose trade list grows without end."""
+    def test_old_coin_trades_are_ignored(self):
+        st = LiveStore(); t0 = 1_000_000.0; m = b58(MINT)
+        st.on_notification(note('c', 10, create_ev(), trade_ev(DEV, 1, 1.0, 30e6, 31.0, 1.043e9, 1.0)), t0)
+        self.assertIn(m, st.trades)
+        for i in range(50):                                   # 3 h later it is still trading
+            st.on_notification(note(f'x{i}', 100 + i, trade_ev(B1, 1, 0.1, 3e6, 31.1, 1.04e9, 1.1)), t0 + 3 * 3600 + 10 + i)
+        self.assertNotIn(m, st.trades); self.assertNotIn(m, st.created); self.assertIn(m, st.expired)
+
+    def test_orphan_keeps_only_recent_trades(self):
+        st = LiveStore(); t0 = 1_000_000.0; m = b58(MINT)
+        for i in range(400):                                  # never saw its launch: one trade every 30 s for 3.3 h
+            st.on_notification(note(f'o{i}', 100 + i, trade_ev(B1, 1, 0.1, 3e6, 31.1, 1.04e9, 1.1)), t0 + 30 * i)
+        L = st.trades[m]
+        self.assertGreater(L[0]['t'], t0 + 30 * 399 - 3 * 3600 - 61)    # trimmed to the last 3 h (checked once a minute)
+        st.expire_locked(m)                                   # the engine found it too old to adopt
+        st.on_notification(note('late', 999, trade_ev(B1, 1, 0.1, 3e6, 31.1, 1.04e9, 1.1)), t0 + 30 * 401)
+        self.assertNotIn(m, st.trades)

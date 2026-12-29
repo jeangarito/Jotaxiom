@@ -169,12 +169,14 @@ class Engine:
                     log.info('launch of %s recovered from the chain (%d transactions before the feed saw it)', m, len(txs)); continue
             meta = await onchain.token_metadata(self.c, cfg.rpc_url, m)
             if not meta:
-                log.info('orphan %s: no on-chain metadata (older token standard); skipped', m); continue
+                log.info('orphan %s: no on-chain metadata (older token standard); skipped', m)
+                self._expire(m); continue
             if t0 is None:
                 t0, exact = await onchain.first_seen_time(self.c, cfg.rpc_url, m)
             created = min(x for x in (t0, first_t) if x)
             if now - created > cfg.max_age_s:
-                log.info('orphan %s $%s: launched %.0f min ago, past the window', m, meta['symbol'], (now - created) / 60); continue
+                log.info('orphan %s $%s: launched %.0f min ago, past the window', m, meta['symbol'], (now - created) / 60)
+                self._expire(m); continue          # its trades are dropped and later ones ignored: no endless list, no repeated log
             with self.store.lock:
                 if m in self.store.created:
                     continue
@@ -186,6 +188,10 @@ class Engine:
         if len(self.adopt_tried) > 5000:
             for k in [k for k, t in self.adopt_tried.items() if t < now - 3600]:
                 self.adopt_tried.pop(k, None)
+
+    def _expire(self, m):
+        if hasattr(self.store, 'expire_locked'):
+            self.store.expire_locked(m)
 
     def _replay(self, mint, txs) -> bool:
         """Feed the recovered transactions to the live store as if the feed had seen them. True when the launch (CreateEvent)
