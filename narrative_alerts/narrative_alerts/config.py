@@ -111,6 +111,7 @@ class Config:
     paper_start_sol: float = field(default_factory=lambda: _f('PAPER_START_SOL', 20))
     paper_stop_pct: float = field(default_factory=lambda: _f('PAPER_STOP_PCT', 30))
     paper_latency_s: float = field(default_factory=lambda: _f('PAPER_LATENCY_SEC', 2))
+    paper_max_late_s: float = field(default_factory=lambda: _f('PAPER_MAX_LATE_SEC', 60))   # older alerts are not bought
     paper_since: str = field(default_factory=lambda: _s('PAPER_SINCE', ''))      # reset: YYYY-MM-DDTHH:MM UTC or unix time
     # trade only coins the bot alerted as Buying now (safety passed), entering no earlier than that alert
     scan_only_alerted: bool = field(default_factory=lambda: _b('SCAN_ONLY_ALERTED', True))

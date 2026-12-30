@@ -36,6 +36,7 @@ class PaperWallet:
         self.size = cfg.paper_size_sol; self.start = cfg.paper_start_sol; self.stop = cfg.paper_stop_pct / 100
         self.fee = cfg.scan_fee_pct / 100; self.tx = cfg.scan_tx_cost_sol; self.latency = cfg.paper_latency_s
         self.since = since_t(cfg.paper_since)
+        self.max_late = getattr(cfg, 'paper_max_late_s', 60.0)
         self.running = False
         self._last_market = 0.0
 
@@ -74,7 +75,10 @@ class PaperWallet:
 
     async def _open_new(self, now):
         have = {r[0] for r in self.db._q('SELECT mint FROM paper_positions WHERE opened_t >= ?', (self.since,))}
-        alerts = [a for a in self.db.mc_alerts_since(max(self.since, now - 3600)) if a['mint'] not in have and a['t'] >= self.since]
+        # only fresh alerts: after a restart the wallet must not buy last hour's alerts at their old price (Dec 30: it did,
+        # and most were stopped out the same second)
+        fresh = now - self.max_late
+        alerts = [a for a in self.db.mc_alerts_since(max(self.since, fresh)) if a['mint'] not in have and a['t'] >= self.since]
         if not alerts:
             return
         cash = self.cash()

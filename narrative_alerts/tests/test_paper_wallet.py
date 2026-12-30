@@ -17,7 +17,7 @@ class Store:
 
 
 def cfg(**kw):
-    c = dict(paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
+    c = dict(paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
              scan_fee_pct=2.25, scan_tx_cost_sol=0.0042)
     c.update(kw); return SimpleNamespace(**c)
 
@@ -76,6 +76,14 @@ class PaperWalletTest(unittest.TestCase):
         pg = w.page(SOL)
         self.assertEqual(pg['open_n'], 2); self.assertEqual(pg['skipped_n'], 1)
         self.assertNotIn('X', [o['mint'] for o in pg['open']])
+
+    def test_old_alerts_are_not_bought_after_a_restart(self):
+        db, st, w = setup()
+        st.price('OLD', 1000, P0); alert(db, 'OLD', 1000)
+        st.price('NEW', 4590, P0); alert(db, 'NEW', 4590)
+        asyncio.run(w.step(4600))                                        # restart an hour later
+        pg = w.page(SOL)
+        self.assertEqual([o['mint'] for o in pg['open']], ['NEW']); self.assertEqual(pg['skipped_n'], 0)
 
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
