@@ -176,10 +176,25 @@ class PaperWallet:
                 if p:
                     self._check(r, p, False, now)
 
+    def lock_x(self, peak_x):
+        """Profit locked by the best level reached (PAPER_LOCK_PROFIT): 2x locks 1.5x, 4x locks 2x, 8x locks 4x, 16x locks 8x...
+        half of every doubling, so a 17x that falls back is sold at 8x, not wherever the owner happens to look."""
+        if not getattr(self.cfg, 'paper_lock_profit', True) or peak_x < 2:
+            return None
+        if peak_x < 4:
+            return 1.5
+        lvl = 4.0
+        while lvl * 2 <= peak_x:
+            lvl *= 2
+        return lvl / 2
+
     def _check(self, r, p, on_curve, now):
         peak = max(r['peak_price'] or p, p)
+        lock = self.lock_x(peak / r['entry_price'])
         if p <= r['entry_price'] * (1 - self.stop):
             self._close(r, p, on_curve, now, 'stop_loss')
+        elif lock and p <= r['entry_price'] * lock:
+            self._close(r, p, on_curve, now, 'locked_profit')
         else:
             self._update(r['id'], last_price=p, last_price_t=now, peak_price=peak)
 
@@ -226,7 +241,9 @@ class PaperWallet:
                              'x': round(p / r['entry_price'], 3), 'peak_x': round((r['peak_price'] or p) / r['entry_price'], 3),
                              'value_sol': round(v, 4), 'pnl_sol': round(v - r['cost_sol'], 4),
                              'mc_usd': round(p * SUPPLY * sol_usd) if sol_usd else None,
-                             'stop_mc_usd': round(r['entry_price'] * (1 - self.stop) * SUPPLY * sol_usd) if sol_usd else None,
+                             'lock_x': self.lock_x((r['peak_price'] or p) / r['entry_price']),
+                             'stop_mc_usd': round(r['entry_price'] * (self.lock_x((r['peak_price'] or p) / r['entry_price']) or (1 - self.stop))
+                                                  * SUPPLY * sol_usd) if sol_usd else None,
                              'price_age_s': round(time.time() - r['last_price_t']) if r['last_price_t'] else None})
         out_open.sort(key=lambda x: x['opened_t'], reverse=True)
         bal, curve = self.start, []
@@ -242,6 +259,7 @@ class PaperWallet:
                 'pnl_usd': round(pnl * sol_usd, 2) if sol_usd else None,
                 'open_n': len(opens), 'closed_n': len(closed), 'skipped_n': len(skipped), 'skipped_by': skip_why,
                 'wins': sum(1 for v in pnl_closed if v > 0), 'stops': sum(1 for r in closed if r['reason'] == 'stop_loss'),
+                'locked': sum(1 for r in closed if r['reason'] == 'locked_profit'),
                 'realized_sol': round(sum(pnl_closed), 4), 'curve': curve, 'open': out_open,
                 'closed': [{**{k: r[k] for k in ('id', 'mint', 'symbol', 'opened_t', 'closed_t', 'entry_mc_usd', 'reason', 'cost_sol')},
                             'pnl_sol': round(r['got_sol'] - r['cost_sol'], 4), 'ret_pct': round(100 * (r['got_sol'] / r['cost_sol'] - 1), 1),

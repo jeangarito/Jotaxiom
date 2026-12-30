@@ -17,7 +17,7 @@ class Store:
 
 
 def cfg(**kw):
-    c = dict(paper_refill=True, paper_only_healthy=True, paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
+    c = dict(paper_lock_profit=True, paper_refill=True, paper_only_healthy=True, paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
              scan_fee_pct=2.25, scan_tx_cost_sol=0.0042)
     c.update(kw); return SimpleNamespace(**c)
 
@@ -130,6 +130,30 @@ class PaperWalletTest(unittest.TestCase):
         self.assertNotIn('B', [c['mint'] for c in pg['closed']])
         w.set_paused(False)
         self.assertFalse(w.page(SOL)['paused'])
+
+    def test_lock_levels(self):
+        db, st, w = setup()
+        self.assertEqual([w.lock_x(x) for x in (1.9, 2, 3.9, 4, 7.9, 8, 17, 33)], [None, 1.5, 1.5, 2, 2, 4, 8, 16])
+
+    def test_a_17x_that_falls_back_is_sold_at_8x(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1100, P0 * 17); asyncio.run(w.step(1101))           # peak 17x: 8x locked, still held
+        st.price('A', 1200, P0 * 9); asyncio.run(w.step(1201))
+        self.assertEqual(w.page(SOL)['open'][0]['lock_x'], 8.0)
+        st.price('A', 1300, P0 * 7.9); asyncio.run(w.step(1301))          # under 8x: sold
+        pg = w.page(SOL)
+        self.assertEqual(pg['open_n'], 0); self.assertEqual(pg['closed'][0]['reason'], 'locked_profit'); self.assertEqual(pg['locked'], 1)
+        self.assertGreater(pg['closed'][0]['pnl_sol'], 2 * 5)
+
+    def test_big_run_test_does_not_lock_before_falling(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1100, P0 * 2.5); asyncio.run(w.step(1101))
+        st.price('A', 1110, P0 * 1.6); asyncio.run(w.step(1111))          # above the 1.5x lock: held
+        self.assertEqual(w.page(SOL)['open_n'], 1)
 
     def test_reset_hides_older_positions(self):
         db, st, w = setup()

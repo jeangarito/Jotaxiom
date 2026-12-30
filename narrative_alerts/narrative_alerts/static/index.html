@@ -517,7 +517,7 @@ async function renderPaper(quiet) {
   const usdOf = v => r.sol_usd && v != null ? ` (${v >= 0 ? '+' : '−'}$${fmt(Math.abs(v * r.sol_usd))})` : '';
   const open = r.open.map(t => `<tr>
       <td><a href="#/token/${esc(t.mint)}"><b>$${esc(t.symbol || t.mint.slice(0, 4))}</b></a><div class="note">bought ${when(t.opened_t)}</div>
-        <div class="note">stop at ${usd(t.stop_mc_usd)} MC</div></td>
+        <div class="note">${t.lock_x ? `<span class="good">🔒 ${t.lock_x}x locked</span>: sells at` : 'stop at'} ${usd(t.stop_mc_usd)} MC</div></td>
       <td>${usd(t.mc_usd)}<div class="note">in at ${usd(t.entry_mc_usd)}</div></td>
       <td>${pct(100 * t.pnl_sol / t.cost_sol)}<div class="note">price ${t.x.toFixed(2)}x · peak ${t.peak_x.toFixed(2)}x</div></td>
       <td>${signedSol(t.pnl_sol)}<div class="note">${t.value_sol.toFixed(3)} SOL</div>
@@ -525,7 +525,7 @@ async function renderPaper(quiet) {
 </tr>`).join('');
   const closed = r.closed.map(t => `<tr>
       <td><a href="#/token/${esc(t.mint)}"><b>$${esc(t.symbol || t.mint.slice(0, 4))}</b></a><div class="note">${when(t.closed_t)}</div>
-        <div class="note">${t.reason === 'manual' ? 'you sold' : 'stop loss −' + r.stop_pct + '%'}</div></td>
+        <div class="note">${t.reason === 'manual' ? 'you sold' : t.reason === 'locked_profit' ? '🔒 locked profit' : 'stop loss −' + r.stop_pct + '%'}</div></td>
       <td>${usd(t.entry_mc_usd)}<div class="note">${dur(t.closed_t - t.opened_t)}</div></td>
       <td>${pct(t.ret_pct)}<div class="note">peak ${t.peak_x.toFixed(2)}x</div></td>
       <td>${signedSol(t.pnl_sol)}</td>
@@ -547,6 +547,7 @@ async function renderPaper(quiet) {
       <div class="kv"><div>Closed</div><div>${r.closed_n}</div></div>
       <div class="kv"><div>Winners</div><div>${r.closed_n ? Math.round(100 * r.wins / r.closed_n) + '%' : '–'} <span class="note">(${r.wins})</span></div></div>
       <div class="kv"><div>Stopped out</div><div>${r.stops}</div></div>
+      <div class="kv"><div>Locked profit</div><div>${r.locked || 0}</div></div>
       <div class="kv"><div>Realized</div><div>${signedSol(r.realized_sol)} SOL</div></div>
     </div>
     <div class="panel"><h3>Holding (${r.open_n})</h3>${r.open_n ? `<div style="overflow-x:auto"><table>
@@ -555,7 +556,7 @@ async function renderPaper(quiet) {
     ${r.closed_n ? `<div class="panel"><h3>Sold (latest ${r.closed.length})</h3><div style="overflow-x:auto"><table>
       <tr><th>Coin</th><th>Entry MC</th><th>Return</th><th>P&amp;L SOL</th></tr>${closed}</table></div></div>` : ''}
     <p class="note">Buys ${r.size_sol} SOL of every healthy Buying now alert (the Discord and Telegram alert), 2 s after it: never a risky one (high top 10 or bundle) or a coin the app shows as blocked.
-      It never sells on its own except at the −${r.stop_pct}% stop loss; you sell the rest with the Sell button, at the price at that moment.
+      It sells on its own only at the −${r.stop_pct}% stop loss or to lock profit: once a coin reaches 2x it is sold if it falls back to 1.5x; 4x locks 2x, 8x locks 4x, 16x locks 8x, and so on. You sell anything else with the Sell button, at the price at that moment.
       Costs: ${r.fee_pct}% per side (pump.fun + app) and ${r.tx_sol} SOL per transaction, plus the price impact on the curve.
       Simulated: no wallet, no real orders. Updates every 10 s.</p>`;
   $('#pPause').onclick = async () => {
