@@ -38,6 +38,9 @@ class Config:
     # keeps receiving while the other reconnects (no missed launches or trades)
     ws_connections: int = field(default_factory=lambda: max(1, int(_f('WS_CONNECTIONS', 2))))
     # extra launch-only connections (pump.fun mint authority): cheap, and they catch the launches the full feed drops
+    # where the launch-only connections go: 'tunnel' (same as WS_CONNECT_VIA, default) or 'direct' (this server's own IP, so they
+    # do not add to the tunnel IP's connection limit at the public server)
+    ws_create_route: str = field(default_factory=lambda: _s('WS_CREATE_ROUTE', 'tunnel'))
     ws_create_connections: int = field(default_factory=lambda: max(0, int(_f('WS_CREATE_CONNECTIONS', 4))))
     rpc_url: str = field(default_factory=lambda: _s('RPC_URL', 'https://api.mainnet-beta.solana.com'))
     db_path: str = field(default_factory=lambda: _s('DB_PATH', 'narrative_alerts.sqlite'))

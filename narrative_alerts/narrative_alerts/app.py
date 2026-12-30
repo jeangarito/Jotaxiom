@@ -355,7 +355,8 @@ async def run(cfg: Config):
     extra = [listen_launchlab(store, cfg.ws_url, cfg.stonk_rpc_url, launchpad='stonk', log=log.info, via=cfg.ws_connect_via or None)] if cfg.stonk else []
     feeds = [listen(store, cfg.ws_url, log=log.info, via=cfg.ws_connect_via or None, tag=f'#{k + 1}' if cfg.ws_connections > 1 else '')
              for k in range(cfg.ws_connections)]
-    feeds += [listen(store, cfg.ws_url, log=log.info, via=cfg.ws_connect_via or None, tag=f'launches #{k + 1}', account=PUMP_MINT_AUTHORITY,
+    create_via = None if cfg.ws_create_route == 'direct' else (cfg.ws_connect_via or None)
+    feeds += [listen(store, cfg.ws_url, log=log.info, via=create_via, tag=f'launches #{k + 1}', account=PUMP_MINT_AUTHORITY,
                      silence_s=60.0, gaps=False) for k in range(cfg.ws_create_connections)]
     await asyncio.gather(server.serve(), *feeds, *extra, engine.run(),
                          telegram_commands(cfg, db, notifier, client, lambda n: db.feed(limit=n)))
