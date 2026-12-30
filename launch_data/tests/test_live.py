@@ -190,3 +190,25 @@ class OldCoinsTest(unittest.TestCase):
         st.expire_locked(m)                                   # the engine found it too old to adopt
         st.on_notification(note('late', 999, trade_ev(B1, 1, 0.1, 3e6, 31.1, 1.04e9, 1.1)), t0 + 30 * 401)
         self.assertNotIn(m, st.trades)
+
+
+class LaunchOnlyFeedTest(unittest.TestCase):
+    def test_listen_subscribes_to_the_account_given(self):
+        import asyncio, json, sys, types
+        from launch_risk import live
+        sent = []
+
+        class WS:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def send(self, m): sent.append(json.loads(m))
+            async def recv(self): raise asyncio.CancelledError
+        fake = types.SimpleNamespace(connect=lambda url, **kw: WS())
+        old = sys.modules.get('websockets'); sys.modules['websockets'] = fake
+        try:
+            st = live.LiveStore()
+            with self.assertRaises(asyncio.CancelledError):
+                asyncio.run(live.listen(st, 'wss://x', log=lambda *a: None, account=live.PUMP_MINT_AUTHORITY, gaps=False))
+        finally:
+            if old is not None: sys.modules['websockets'] = old
+        self.assertEqual(sent[0]['params'][0]['mentions'], [live.PUMP_MINT_AUTHORITY])

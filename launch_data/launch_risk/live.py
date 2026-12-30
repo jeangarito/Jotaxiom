@@ -219,17 +219,24 @@ def connect_kwargs(via=None):
     return kw
 
 
-async def listen(store, url, log=print, silence_s=20.0, via=None, tag=''):
+# pump.fun's mint authority: it signs every create (v1 and v2) and no trade. A subscription to it gets only the launches, a few a
+# second. The public server drops about half of each connection's notifications whatever the traffic, so a few of these cheap
+# connections catch the launches the full feed misses (Dec 30 test: 2 full connections 52% of launches, 4 launch-only 90%).
+PUMP_MINT_AUTHORITY = 'TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM'
+
+
+async def listen(store, url, log=print, silence_s=20.0, via=None, tag='', account=PUMP_PROGRAM, gaps=True):
     """Keeps a logsSubscribe connection to the pump.fun program; reconnects with backoff (1, 2, 4 ... 15 s); records each outage as a gap.
     silence_s: no message for this long -> the connection is considered mute and is replaced. Never prints the URL query (API keys).
-    via: 'host:port' of a tunnel to the server (see connect_kwargs)."""
+    via: 'host:port' of a tunnel to the server (see connect_kwargs). account: what to subscribe to (PUMP_MINT_AUTHORITY: launches
+    only). gaps=False: an outage of this connection is not recorded as a feed gap (the launch-only ones)."""
     import websockets
     name = url.split('?')[0] + (' via tunnel' if via else '') + (f' {tag}' if tag else ''); backoff = 1.0
     while True:
         down_since = time.time()
         try:
             async with websockets.connect(url, **connect_kwargs(via)) as ws:
-                await ws.send(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'logsSubscribe', 'params': [{'mentions': [PUMP_PROGRAM]}, {'commitment': 'confirmed'}]}))
+                await ws.send(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'logsSubscribe', 'params': [{'mentions': [account]}, {'commitment': 'confirmed'}]}))
                 log(f'connected to {name}'); first = True
                 while True:
                     raw = await asyncio.wait_for(ws.recv(), silence_s * 2 if first else silence_s)
@@ -242,7 +249,8 @@ async def listen(store, url, log=print, silence_s=20.0, via=None, tag=''):
             raise
         except Exception as e:
             log(f'connection to {name} lost: {type(e).__name__}; retry in {backoff:g} s')
-        with store.lock: store.gaps.append(time.time())
+        if gaps:
+            with store.lock: store.gaps.append(time.time())
         await asyncio.sleep(backoff); backoff = min(backoff * 2, 15.0)
 
 
