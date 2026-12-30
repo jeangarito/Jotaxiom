@@ -17,7 +17,7 @@ class Store:
 
 
 def cfg(**kw):
-    c = dict(paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
+    c = dict(paper_only_healthy=True, paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
              scan_fee_pct=2.25, scan_tx_cost_sol=0.0042)
     c.update(kw); return SimpleNamespace(**c)
 
@@ -93,6 +93,17 @@ class PaperWalletTest(unittest.TestCase):
         self.assertIsNone(t['price_sol'])
         self.assertAlmostEqual(PaperWallet._dex_price_sol(t, 190.0), 0.0000055 / 190)
         self.assertIsNone(PaperWallet._dex_price_sol(t, None))           # no SOL/USD: no reading rather than a wrong one
+
+    def test_risky_and_blocked_alerts_are_skipped(self):
+        db, st, w = setup()
+        st.price('R', 1000, P0); db.add_mc_alert({'mint': 'R', 'symbol': 'R', 't': 1000, 'mc_usd': 6000, 'risk': 'risky'})
+        st.price('B', 1000, P0); alert(db, 'B', 1000)
+        db.add_eval({'mint': 'B', 'symbol': 'B', 'evaluated_t': 999, 'status': 'blocked', 'safety_passed': False, 'data': {}})
+        st.price('OK', 1000, P0); alert(db, 'OK', 1000)
+        asyncio.run(w.step(1003))
+        pg = w.page(SOL)
+        self.assertEqual([o['mint'] for o in pg['open']], ['OK'])
+        self.assertEqual(pg['skipped_by'], {'risky alert': 1, 'blocked by the app': 1})
 
     def test_reset_hides_older_positions(self):
         db, st, w = setup()

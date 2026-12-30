@@ -537,7 +537,7 @@ async function renderPaper(quiet) {
         cash ${sol(r.cash_sol)} · open coins ${sol(r.open_value_sol)}${r.since ? ` · started ${when(r.since)}` : ''}</div>
       ${r.curve.length ? `<div class="chart" id="pChart"></div>` : ''}
     </div>
-    ${r.cash_sol < r.size_sol + r.tx_sol ? `<div class="panel warn">Not enough cash for the next ${r.size_sol} SOL buy: sell something to free cash. Alerts skipped so far: ${r.skipped_n}.</div>` : ''}
+    ${r.cash_sol < r.size_sol + r.tx_sol ? `<div class="panel warn">Not enough cash for the next ${r.size_sol} SOL buy: sell something to free cash. Alerts skipped for cash: ${(r.skipped_by || {})["not enough cash"] || 0}.</div>` : ''}
     <div class="grid" style="margin-bottom:12px">
       <div class="kv"><div>Open</div><div>${r.open_n}</div></div>
       <div class="kv"><div>Closed</div><div>${r.closed_n}</div></div>
@@ -550,7 +550,7 @@ async function renderPaper(quiet) {
       : '<p class="empty" style="padding:20px 10px">Nothing open. The wallet buys the next Buying now alert by itself.</p>'}</div>
     ${r.closed_n ? `<div class="panel"><h3>Sold (latest ${r.closed.length})</h3><div style="overflow-x:auto"><table>
       <tr><th>Coin</th><th>Entry MC</th><th>Return</th><th>P&amp;L SOL</th></tr>${closed}</table></div></div>` : ''}
-    <p class="note">Buys ${r.size_sol} SOL of every coin the bot alerts as Buying now (the Discord and Telegram alert), 2 s after the alert.
+    <p class="note">Buys ${r.size_sol} SOL of every healthy Buying now alert (the Discord and Telegram alert), 2 s after it: never a risky one (high top 10 or bundle) or a coin the app shows as blocked.
       It never sells on its own except at the −${r.stop_pct}% stop loss; you sell the rest with the Sell button, at the price at that moment.
       Costs: ${r.fee_pct}% per side (pump.fun + app) and ${r.tx_sol} SOL per transaction, plus the price impact on the curve.
       Simulated: no wallet, no real orders. Updates every 10 s.</p>`;

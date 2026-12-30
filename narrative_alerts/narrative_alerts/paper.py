@@ -106,7 +106,10 @@ class PaperWallet:
             p = _price_at([x for x in L if x.get('price')], a['t'] + self.latency) or (a.get('mc_sol') or 0) / SUPPLY
             quoted = any(x.get('q') for x in L[-5:])
             row = {'mint': m, 'symbol': a.get('symbol'), 'alert_t': a['t'], 'opened_t': a['t'] + self.latency, 'quoted': int(quoted)}
-            if not p or cash < self.size + self.tx:
+            why = self._not_tradable(a)
+            if why:
+                row.update(status='skipped', reason=why, tokens=0, cost_sol=0)
+            elif not p or cash < self.size + self.tx:
                 row.update(status='skipped', reason='no price' if not p else 'not enough cash', tokens=0, cost_sol=0)
             else:
                 tokens = (self.size * (1 - self.fee)) / p if quoted else _buy(self.size * (1 - self.fee), p)
@@ -117,6 +120,15 @@ class PaperWallet:
             cols = list(row)
             self.db._q(f'INSERT OR IGNORE INTO paper_positions ({", ".join(cols)}) VALUES ({", ".join("?" * len(cols))})',
                        tuple(row.values()))
+
+    def _not_tradable(self, a):
+        """The owner buys only clean alerts: not the 'risky' ones (high top 10 or bundle) and not coins the app shows as blocked."""
+        if getattr(self.cfg, 'paper_only_healthy', True) and a.get('risk') == 'risky':
+            return 'risky alert'
+        r = self.db._q("SELECT status FROM evals WHERE mint = ? ORDER BY id DESC LIMIT 1", (a['mint'],))
+        if r and r[0][0] == 'blocked':
+            return 'blocked by the app'
+        return None
 
     async def _watch(self, now):
         opens = self.rows("status = 'open'")
@@ -177,6 +189,9 @@ class PaperWallet:
         rows = self.rows()
         opens = [r for r in rows if r['status'] == 'open']; closed = [r for r in rows if r['status'] == 'closed']
         skipped = [r for r in rows if r['status'] == 'skipped']
+        skip_why = {}
+        for r in skipped:
+            skip_why[r['reason']] = skip_why.get(r['reason'], 0) + 1
         cash = self.cash()
         value = 0.0
         out_open = []
@@ -199,7 +214,7 @@ class PaperWallet:
                 'since': self.since or None, 'sol_usd': sol_usd, 'cash_sol': round(cash, 4), 'open_value_sol': round(value, 4),
                 'equity_sol': round(equity, 4), 'pnl_sol': round(equity - self.start, 4),
                 'pnl_usd': round((equity - self.start) * sol_usd, 2) if sol_usd else None,
-                'open_n': len(opens), 'closed_n': len(closed), 'skipped_n': len(skipped),
+                'open_n': len(opens), 'closed_n': len(closed), 'skipped_n': len(skipped), 'skipped_by': skip_why,
                 'wins': sum(1 for v in pnl_closed if v > 0), 'stops': sum(1 for r in closed if r['reason'] == 'stop_loss'),
                 'realized_sol': round(sum(pnl_closed), 4), 'curve': curve, 'open': out_open,
                 'closed': [{**{k: r[k] for k in ('id', 'mint', 'symbol', 'opened_t', 'closed_t', 'entry_mc_usd', 'reason', 'cost_sol')},

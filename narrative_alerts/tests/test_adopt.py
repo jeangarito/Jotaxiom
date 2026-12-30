@@ -44,6 +44,23 @@ class AdoptTest(unittest.TestCase):
         self.assertEqual((h['top10_pct'], h['dev_hold_pct']), (28.0, 3.0))      # the 25% whale stays counted
         self.assertEqual(asyncio.run(onchain.holders(FakeRPC({'getTokenLargestAccounts': 'error429'}), 'u', 'M', None, 1))['ok'], None)
 
+    def test_holders_finds_the_curve_by_its_owner_when_the_estimate_is_off(self):
+        class RPC(FakeRPC):
+            async def post(self, url, json=None, timeout=None):
+                if json['method'] == 'getAccountInfo':
+                    addr = json['params'][0]
+                    a = {'CURVE_ATA': {'value': {'data': {'parsed': {'info': {'owner': 'BONDING'}}}}},
+                         'BONDING': {'value': {'owner': onchain.PUMP_PROGRAM}}}.get(addr, {'value': None})
+                    class R:
+                        status_code = 200
+                        def json(self_inner): return {'result': a}
+                    return R()
+                return await super().post(url, json, timeout)
+        rpc = RPC({'getTokenLargestAccounts': {'value': [{'address': 'CURVE_ATA', 'uiAmount': 750_000_000},
+                                                        {'address': 'W1', 'uiAmount': 40_000_000}, {'address': 'W2', 'uiAmount': 20_000_000}]}})
+        h = asyncio.run(onchain.holders(rpc, 'u', 'M', None, 400_000_000))      # estimate far off: 606.9M expected, 750M real
+        self.assertEqual(h['top10_pct'], 6.0)
+
     def test_safety_for_a_launch_we_did_not_see(self):
         now = time.time(); tr = organic_trades(now - 300)
         miss = safety.evaluate(tr, now, 'DEV', cfg(), onchain={'ok': None})

@@ -109,6 +109,20 @@ async def first_seen_time(client, url, mint, max_pages=5) -> tuple[float | None,
     return oldest, False
 
 
+PUMP_PROGRAM = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'
+
+
+async def _is_curve_account(client, url, address) -> bool:
+    if not address:
+        return False
+    acct = ((await rpc(client, url, 'getAccountInfo', [address, {'encoding': 'jsonParsed', 'commitment': 'confirmed'}])) or {}).get('value')
+    owner = (((acct or {}).get('data') or {}).get('parsed') or {}).get('info', {}).get('owner')
+    if not owner:
+        return False
+    o = ((await rpc(client, url, 'getAccountInfo', [owner, {'encoding': 'base64', 'commitment': 'confirmed'}])) or {}).get('value')
+    return (o or {}).get('owner') == PUMP_PROGRAM
+
+
 async def holders(client, url, mint, creator, curve_tokens) -> dict:
     """Real holder concentration: top 10 token accounts without the bonding curve's, and what the creator holds."""
     largest = ((await rpc(client, url, 'getTokenLargestAccounts', [mint, {'commitment': 'confirmed'}])) or {}).get('value')
@@ -120,6 +134,13 @@ async def holders(client, url, mint, creator, curve_tokens) -> dict:
     i = next((k for k, x in enumerate(amounts) if curve is not None and abs(x - curve) <= max(0.005 * curve, 50_000)), None)
     if i is None and curve is None and amounts and amounts[0] >= CURVE_RESERVED:
         i = 0
+    if i is None and largest and float(largest[0].get('uiAmount') or 0) >= CURVE_RESERVED:
+        # no balance matched our curve estimate (the feed misses some trades, so the last price can be a few trades old):
+        # ask the chain whose account the largest one is. The curve's token account belongs to the bonding curve, an account of
+        # the pump.fun program; counting it as a holder made healthy coins read top 10 = 80% and get blocked (Dec 30, $AllBurn)
+        top = max(largest, key=lambda a: float(a.get('uiAmount') or 0))
+        if await _is_curve_account(client, url, top.get('address')):
+            i = 0
     if i is not None:
         amounts = amounts[:i] + amounts[i + 1:]
     out = {'ok': True, 'top10_pct': round(100 * sum(amounts[:10]) / SUPPLY_TOKENS, 2), 'dev_hold_pct': None}
