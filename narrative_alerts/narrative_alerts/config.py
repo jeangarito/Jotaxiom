@@ -105,6 +105,13 @@ class Config:
     scan_add_sol: float = field(default_factory=lambda: _f('SCAN_ADD_SOL', 0.5))
     scan_max_hold_min: float = field(default_factory=lambda: _f('SCAN_MAX_HOLD_MIN', 60))
     # the owner's real costs per side: pump.fun 1.25% + trading app 1%, and priority + tip per transaction (Terminal)
+    # paper wallet (paper.py): buys every Buying now alert, sells only at the stop loss; the owner sells the rest from the Paper page
+    paper_live: bool = field(default_factory=lambda: _b('PAPER_LIVE', True))
+    paper_size_sol: float = field(default_factory=lambda: _f('PAPER_SIZE_SOL', 2))
+    paper_start_sol: float = field(default_factory=lambda: _f('PAPER_START_SOL', 20))
+    paper_stop_pct: float = field(default_factory=lambda: _f('PAPER_STOP_PCT', 30))
+    paper_latency_s: float = field(default_factory=lambda: _f('PAPER_LATENCY_SEC', 2))
+    paper_since: str = field(default_factory=lambda: _s('PAPER_SINCE', ''))      # reset: YYYY-MM-DDTHH:MM UTC or unix time
     # trade only coins the bot alerted as Buying now (safety passed), entering no earlier than that alert
     scan_only_alerted: bool = field(default_factory=lambda: _b('SCAN_ONLY_ALERTED', True))
     scan_fee_pct: float = field(default_factory=lambda: _f('SCAN_FEE_PCT', 2.25))

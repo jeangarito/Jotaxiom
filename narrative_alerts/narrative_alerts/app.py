@@ -92,7 +92,7 @@ def tier_stats(db, hours=24):
             'note': 'Peak and end market cap during the hour after each rating, from our pump.fun recorder. Measured facts, not advice.'}
 
 
-def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=None, runners=None) -> FastAPI:
+def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=None, runners=None, paper=None) -> FastAPI:
     app = FastAPI(title='Narrative Alerts', docs_url=None, redoc_url=None)
 
     seen_write: dict[int, tuple[float, str]] = {}     # client id -> (last time written, ip): at most one write a minute
@@ -209,6 +209,29 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
         hours = max(1, min(hours, 24 * 30))
         return {'hours': hours, **scanner_mod.report(db.scan_trades(time.time() - hours * 3600))}
 
+    @app.get('/api/paper')
+    async def paper_page(req: Request):
+        admin(req)
+        if paper is None:
+            return {'enabled': False}
+        try:
+            sol = await market.sol_usd() if market else None
+        except Exception:
+            sol = None
+        return {'enabled': True, **paper.page(sol)}
+
+    @app.post('/api/paper/sell/{pid}')
+    async def paper_sell(pid: int, req: Request):
+        admin(req)
+        if paper is None:
+            raise HTTPException(404, 'paper wallet is off')
+        res = await paper.sell(pid)
+        if res is None:
+            raise HTTPException(404, 'no open position with that id')
+        if res.get('error'):
+            raise HTTPException(409, res['error'])
+        return res
+
     @app.get('/api/scan/page')
     async def scan_page(req: Request, hours: int = 168):
         admin(req)
@@ -310,7 +333,7 @@ async def run(cfg: Config):
     market = Market(client)
     engine = Engine(cfg, store, db, client, XSource(client, cfg.fxtwitter_base, cfg.x_bearer_token), NarrativeJudge(cfg.anthropic_model, cfg.anthropic_effort),
                     notifier, market, gmgn_client=ipv4_client() if cfg.gmgn_api_key else None)
-    app = create_app(cfg, db, notifier, store, market, engine.hot, engine.runners)
+    app = create_app(cfg, db, notifier, store, market, engine.hot, engine.runners, engine.paper)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level='warning'))
     log.info('web app on http://%s:%s | pump.fun via %s | model %s | alerts from tier %s', cfg.host, cfg.port, cfg.ws_url.split('?')[0],
              cfg.anthropic_model, cfg.alert_min_tier)

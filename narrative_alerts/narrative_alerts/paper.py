@@ -1,0 +1,188 @@
+"""Paper wallet that trades like the owner: it buys every coin the bot alerts as Buying now (safety passed), the moment of the
+alert, and never sells on its own except at the stop loss (PAPER_STOP_PCT, 30% under the entry). Everything else is sold by
+the owner from the Paper page. No wallet, no real orders.
+
+- Entry: PAPER_SIZE_SOL (2 SOL) at the curve price PAPER_LATENCY_SEC after the alert, moving the curve by its own size, paying
+  the owner's costs (SCAN_FEE_PCT per side: pump.fun + app, and SCAN_TX_SOL per transaction).
+- Cash is real: an alert is skipped when the wallet cannot pay for it (the page counts them).
+- Prices: the live curve while the feed holds the coin; DexScreener after migration or once the feed forgets it.
+- PAPER_SINCE resets the wallet: only positions opened from that moment count.
+"""
+import logging, time
+from launch_risk.features import SUPPLY
+from .shadow import _buy, _sell, _price_at
+
+log = logging.getLogger('paper')
+
+SCHEMA = '''CREATE TABLE IF NOT EXISTS paper_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT, symbol TEXT, status TEXT,
+    alert_t REAL, opened_t REAL, entry_price REAL, tokens REAL, cost_sol REAL, entry_mc_usd REAL, quoted INTEGER,
+    peak_price REAL, last_price REAL, last_price_t REAL, closed_t REAL, exit_price REAL, got_sol REAL, reason TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS paper_positions_mint ON paper_positions(mint);
+CREATE INDEX IF NOT EXISTS paper_positions_t ON paper_positions(opened_t);'''
+COLS = ('id', 'mint', 'symbol', 'status', 'alert_t', 'opened_t', 'entry_price', 'tokens', 'cost_sol', 'entry_mc_usd', 'quoted',
+        'peak_price', 'last_price', 'last_price_t', 'closed_t', 'exit_price', 'got_sol', 'reason')
+
+
+def since_t(v) -> float:
+    from .scanner import since_t as f
+    return f(v)
+
+
+class PaperWallet:
+    def __init__(self, cfg, store, db, market):
+        self.cfg, self.store, self.db, self.market = cfg, store, db, market
+        with db.lock:
+            db.db.executescript(SCHEMA)
+        self.size = cfg.paper_size_sol; self.start = cfg.paper_start_sol; self.stop = cfg.paper_stop_pct / 100
+        self.fee = cfg.scan_fee_pct / 100; self.tx = cfg.scan_tx_cost_sol; self.latency = cfg.paper_latency_s
+        self.since = since_t(cfg.paper_since)
+        self.running = False
+        self._last_market = 0.0
+
+    # ---------- storage ----------
+    def rows(self, where='1=1', args=()):
+        q = f'SELECT {", ".join(COLS)} FROM paper_positions WHERE opened_t >= ? AND {where} ORDER BY opened_t'
+        return [dict(zip(COLS, r)) for r in self.db._q(q, (self.since, *args))]
+
+    def _update(self, pid, **kw):
+        self.db._q(f'UPDATE paper_positions SET {", ".join(k + " = ?" for k in kw)} WHERE id = ?', (*kw.values(), pid))
+
+    def cash(self):
+        r = self.db._q("SELECT COALESCE(SUM(cost_sol), 0), COALESCE(SUM(got_sol), 0) FROM paper_positions WHERE opened_t >= ? "
+                       "AND status != 'skipped'", (self.since,))[0]
+        return self.start - r[0] + r[1]
+
+    # ---------- prices ----------
+    def _curve(self, m):
+        """(price in SOL, quoted) from the live feed, or (None, None) when it does not hold the coin or it left the curve."""
+        with self.store.lock:
+            L = self.store.trades.get(m); mig = m in self.store.migrated
+            last = L[-1] if L else None
+        if not last or mig or not last.get('sol_curve', True) or not last.get('price'):
+            return None, None
+        return last['price'], bool(last.get('q'))
+
+    def _proceeds(self, tokens, price, on_curve):
+        gross = _sell(tokens, price) if on_curve else tokens * price
+        return gross * (1 - self.fee) - self.tx
+
+    # ---------- one step (every few seconds from the engine) ----------
+    async def step(self, now=None):
+        now = now or time.time()
+        await self._open_new(now)
+        await self._watch(now)
+
+    async def _open_new(self, now):
+        have = {r[0] for r in self.db._q('SELECT mint FROM paper_positions WHERE opened_t >= ?', (self.since,))}
+        alerts = [a for a in self.db.mc_alerts_since(max(self.since, now - 3600)) if a['mint'] not in have and a['t'] >= self.since]
+        if not alerts:
+            return
+        cash = self.cash()
+        for a in alerts:
+            m = a['mint']
+            if now < a['t'] + self.latency:
+                continue
+            with self.store.lock:
+                L = list(self.store.trades.get(m) or [])
+            p = _price_at([x for x in L if x.get('price')], a['t'] + self.latency) or (a.get('mc_sol') or 0) / SUPPLY
+            quoted = any(x.get('q') for x in L[-5:])
+            row = {'mint': m, 'symbol': a.get('symbol'), 'alert_t': a['t'], 'opened_t': a['t'] + self.latency, 'quoted': int(quoted)}
+            if not p or cash < self.size + self.tx:
+                row.update(status='skipped', reason='no price' if not p else 'not enough cash', tokens=0, cost_sol=0)
+            else:
+                tokens = (self.size * (1 - self.fee)) / p if quoted else _buy(self.size * (1 - self.fee), p)
+                cost = self.size + self.tx; cash -= cost
+                row.update(status='open', entry_price=p, tokens=tokens, cost_sol=cost, peak_price=p, last_price=p, last_price_t=now,
+                           entry_mc_usd=round(p * SUPPLY * (a.get('sol_usd') or 0)) or a.get('mc_usd'))
+                log.info('paper buy %s $%s %.2f SOL at $%s MC', m, a.get('symbol'), self.size, row['entry_mc_usd'])
+            cols = list(row)
+            self.db._q(f'INSERT OR IGNORE INTO paper_positions ({", ".join(cols)}) VALUES ({", ".join("?" * len(cols))})',
+                       tuple(row.values()))
+
+    async def _watch(self, now):
+        opens = self.rows("status = 'open'")
+        if not opens:
+            return
+        off = []
+        for r in opens:
+            p, _q = self._curve(r['mint'])
+            if p is None:
+                off.append(r); continue
+            self._check(r, p, True, now)
+        if off and self.market and now - self._last_market >= 60:
+            self._last_market = now
+            try:
+                mk = await self.market.tokens_many([r['mint'] for r in off])
+            except Exception:
+                mk = {}
+            for r in off:
+                p = (mk.get(r['mint']) or {}).get('price_sol')
+                if p:
+                    self._check(r, p, False, now)
+
+    def _check(self, r, p, on_curve, now):
+        peak = max(r['peak_price'] or p, p)
+        if p <= r['entry_price'] * (1 - self.stop):
+            self._close(r, p, on_curve, now, 'stop_loss')
+        else:
+            self._update(r['id'], last_price=p, last_price_t=now, peak_price=peak)
+
+    def _close(self, r, p, on_curve, now, reason):
+        got = self._proceeds(r['tokens'], p, on_curve and not r['quoted'])
+        self._update(r['id'], status='closed', closed_t=now, exit_price=p, got_sol=round(got, 6), reason=reason,
+                     last_price=p, last_price_t=now, peak_price=max(r['peak_price'] or p, p))
+        log.info('paper sell %s $%s (%s): %+.3f SOL', r['mint'], r['symbol'], reason, got - r['cost_sol'])
+        return got
+
+    async def sell(self, pid, now=None):
+        """The owner's sale from the Paper page, at the price right now."""
+        now = now or time.time()
+        found = self.rows("id = ? AND status = 'open'", (pid,))
+        if not found:
+            return None
+        r = found[0]
+        p, _q = self._curve(r['mint']); on_curve = p is not None
+        if p is None and self.market:
+            try:
+                p = ((await self.market.tokens_many([r['mint']])).get(r['mint']) or {}).get('price_sol')
+            except Exception:
+                p = None
+        if not p:
+            return {'error': 'no price for this coin right now'}
+        got = self._close(r, p, on_curve, now, 'manual')
+        return {'got_sol': round(got, 4), 'pnl_sol': round(got - r['cost_sol'], 4)}
+
+    # ---------- the page ----------
+    def page(self, sol_usd=None, limit=200):
+        rows = self.rows()
+        opens = [r for r in rows if r['status'] == 'open']; closed = [r for r in rows if r['status'] == 'closed']
+        skipped = [r for r in rows if r['status'] == 'skipped']
+        cash = self.cash()
+        value = 0.0
+        out_open = []
+        for r in opens:
+            p = r['last_price'] or r['entry_price']
+            v = max(0.0, r['tokens'] * p * (1 - self.fee) - self.tx); value += v
+            out_open.append({**{k: r[k] for k in ('id', 'mint', 'symbol', 'opened_t', 'entry_mc_usd', 'cost_sol')},
+                             'x': round(p / r['entry_price'], 3), 'peak_x': round((r['peak_price'] or p) / r['entry_price'], 3),
+                             'value_sol': round(v, 4), 'pnl_sol': round(v - r['cost_sol'], 4),
+                             'mc_usd': round(p * SUPPLY * sol_usd) if sol_usd else None,
+                             'stop_mc_usd': round(r['entry_price'] * (1 - self.stop) * SUPPLY * sol_usd) if sol_usd else None,
+                             'price_age_s': round(time.time() - r['last_price_t']) if r['last_price_t'] else None})
+        out_open.sort(key=lambda x: x['opened_t'], reverse=True)
+        bal, curve = self.start, []
+        for r in sorted(closed, key=lambda r: r['closed_t']):
+            bal += r['got_sol'] - r['cost_sol']; curve.append([round(r['closed_t']), round(bal, 4)])
+        pnl_closed = [r['got_sol'] - r['cost_sol'] for r in closed]
+        equity = cash + value
+        return {'start_sol': self.start, 'size_sol': self.size, 'stop_pct': self.stop * 100, 'fee_pct': self.fee * 100, 'tx_sol': self.tx,
+                'since': self.since or None, 'sol_usd': sol_usd, 'cash_sol': round(cash, 4), 'open_value_sol': round(value, 4),
+                'equity_sol': round(equity, 4), 'pnl_sol': round(equity - self.start, 4),
+                'pnl_usd': round((equity - self.start) * sol_usd, 2) if sol_usd else None,
+                'open_n': len(opens), 'closed_n': len(closed), 'skipped_n': len(skipped),
+                'wins': sum(1 for v in pnl_closed if v > 0), 'stops': sum(1 for r in closed if r['reason'] == 'stop_loss'),
+                'realized_sol': round(sum(pnl_closed), 4), 'curve': curve, 'open': out_open,
+                'closed': [{**{k: r[k] for k in ('id', 'mint', 'symbol', 'opened_t', 'closed_t', 'entry_mc_usd', 'reason', 'cost_sol')},
+                            'pnl_sol': round(r['got_sol'] - r['cost_sol'], 4), 'ret_pct': round(100 * (r['got_sol'] / r['cost_sol'] - 1), 1),
+                            'x': round(r['exit_price'] / r['entry_price'], 3), 'peak_x': round((r['peak_price'] or 0) / r['entry_price'], 3)}
+                           for r in sorted(closed, key=lambda r: r['closed_t'], reverse=True)[:limit]]}

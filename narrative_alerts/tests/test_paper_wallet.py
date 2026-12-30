@@ -1,0 +1,89 @@
+"""Paper wallet: buys every Buying now alert, sells only at the stop loss, the owner sells the rest."""
+import asyncio, os, tempfile, threading, unittest
+from types import SimpleNamespace
+from narrative_alerts.db import DB
+from narrative_alerts.paper import PaperWallet
+
+SOL = 60.0
+P0 = 1e-7                       # ~$6,000 MC at $60/SOL
+
+
+class Store:
+    def __init__(self):
+        self.lock = threading.Lock(); self.trades = {}; self.migrated = set()
+
+    def price(self, m, t, p):
+        self.trades.setdefault(m, []).append({'t': t, 'price': p, 'sol_curve': True})
+
+
+def cfg(**kw):
+    c = dict(paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
+             scan_fee_pct=2.25, scan_tx_cost_sol=0.0042)
+    c.update(kw); return SimpleNamespace(**c)
+
+
+def setup(**kw):
+    db = DB(os.path.join(tempfile.mkdtemp(), 'p.sqlite')); st = Store()
+    return db, st, PaperWallet(cfg(**kw), st, db, None)
+
+
+def alert(db, m, t):
+    db.add_mc_alert({'mint': m, 'symbol': m, 't': t, 'mc_usd': 6000, 'mc_sol': P0 * 1e9, 'sol_usd': SOL})
+
+
+class PaperWalletTest(unittest.TestCase):
+    def test_buys_the_alert_and_holds_through_a_big_run(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1100, P0 * 10)                      # 10x: the wallet does not take profit
+        asyncio.run(w.step(1101))
+        pg = w.page(SOL)
+        self.assertEqual(pg['open_n'], 1); self.assertEqual(pg['closed_n'], 0)
+        self.assertAlmostEqual(pg['cash_sol'], 20 - 2.0042, places=4)
+        self.assertGreater(pg['open'][0]['x'], 9.9)
+        self.assertGreater(pg['equity_sol'], 30)
+
+    def test_stop_loss_at_minus_30_percent_only(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1050, P0 * 0.75); asyncio.run(w.step(1051))       # −25%: still held
+        self.assertEqual(w.page(SOL)['open_n'], 1)
+        st.price('A', 1060, P0 * 0.69); asyncio.run(w.step(1061))       # −31%: stopped out
+        pg = w.page(SOL)
+        self.assertEqual(pg['open_n'], 0); self.assertEqual(pg['stops'], 1)
+        self.assertLess(pg['closed'][0]['pnl_sol'], -0.6)
+
+    def test_owner_sells_by_hand(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1100, P0 * 2)
+        pid = w.page(SOL)['open'][0]['id']
+        res = asyncio.run(w.sell(pid, 1101))
+        self.assertGreater(res['pnl_sol'], 1.0)
+        pg = w.page(SOL)
+        self.assertEqual(pg['closed'][0]['reason'], 'manual'); self.assertEqual(pg['open_n'], 0)
+        self.assertIsNone(asyncio.run(w.sell(pid, 1102)))              # already sold
+
+    def test_not_alerted_coins_are_never_bought_and_cash_runs_out(self):
+        db, st, w = setup(paper_start_sol=5.0)
+        st.price('X', 1000, P0)                                          # no alert: never bought
+        for i, m in enumerate('ABC'):
+            st.price(m, 1000 + i, P0); alert(db, m, 1000 + i)
+        asyncio.run(w.step(1010))
+        pg = w.page(SOL)
+        self.assertEqual(pg['open_n'], 2); self.assertEqual(pg['skipped_n'], 1)
+        self.assertNotIn('X', [o['mint'] for o in pg['open']])
+
+    def test_reset_hides_older_positions(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        w2 = PaperWallet(cfg(paper_since='2000'), st, db, None)
+        self.assertEqual(w2.page(SOL)['open_n'], 0); self.assertEqual(w2.page(SOL)['cash_sol'], 20.0)
+
+
+if __name__ == '__main__':
+    unittest.main()

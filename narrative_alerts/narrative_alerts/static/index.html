@@ -509,7 +509,61 @@ function balanceChart(curve, start, W) {
     <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" class="hit"/></svg><div class="tip"></div>` };
 }
 
-async function renderPaper(hours) {
+// paper wallet: buys every Buying now alert, sells only at the stop loss; the owner sells the rest here
+async function renderPaper(quiet) {
+  const r = await api('/api/paper');
+  if (!r.enabled) return renderScan();
+  if (quiet && document.activeElement && document.activeElement.dataset && document.activeElement.dataset.sell) return;
+  const usdOf = v => r.sol_usd && v != null ? ` (${v >= 0 ? '+' : '−'}$${fmt(Math.abs(v * r.sol_usd))})` : '';
+  const open = r.open.map(t => `<tr>
+      <td><a href="#/token/${esc(t.mint)}"><b>$${esc(t.symbol || t.mint.slice(0, 4))}</b></a><div class="note">bought ${when(t.opened_t)}</div>
+        <div class="note">stop at ${usd(t.stop_mc_usd)} MC</div></td>
+      <td>${usd(t.mc_usd)}<div class="note">in at ${usd(t.entry_mc_usd)}</div></td>
+      <td>${pct(100 * (t.x - 1))}<div class="note">peak ${t.peak_x.toFixed(2)}x</div></td>
+      <td>${signedSol(t.pnl_sol)}<div class="note">${t.value_sol.toFixed(3)} SOL</div>
+        <button class="btn" data-sell="${t.id}" style="margin-top:4px">Sell</button></td>
+</tr>`).join('');
+  const closed = r.closed.map(t => `<tr>
+      <td><a href="#/token/${esc(t.mint)}"><b>$${esc(t.symbol || t.mint.slice(0, 4))}</b></a><div class="note">${when(t.closed_t)}</div>
+        <div class="note">${t.reason === 'manual' ? 'you sold' : 'stop loss −' + r.stop_pct + '%'}</div></td>
+      <td>${usd(t.entry_mc_usd)}<div class="note">${dur(t.closed_t - t.opened_t)}</div></td>
+      <td>${pct(t.ret_pct)}<div class="note">peak ${t.peak_x.toFixed(2)}x</div></td>
+      <td>${signedSol(t.pnl_sol)}</td>
+</tr>`).join('');
+  $('#view').innerHTML = `
+    <div class="panel"><h3>Fake wallet · ${r.size_sol} SOL on every Buying now alert</h3>
+      <div class="big ${r.pnl_sol >= 0 ? 'good' : 'bad'}">${sol(r.equity_sol)}</div>
+      <div class="note">${r.pnl_sol >= 0 ? '+' : '−'}${Math.abs(r.pnl_sol).toFixed(2)} SOL${usdOf(r.pnl_sol)} from ${r.start_sol} SOL ·
+        cash ${sol(r.cash_sol)} · open coins ${sol(r.open_value_sol)}${r.since ? ` · started ${when(r.since)}` : ''}</div>
+      ${r.curve.length ? `<div class="chart" id="pChart"></div>` : ''}
+    </div>
+    ${r.cash_sol < r.size_sol + r.tx_sol ? `<div class="panel warn">Not enough cash for the next ${r.size_sol} SOL buy: sell something to free cash. Alerts skipped so far: ${r.skipped_n}.</div>` : ''}
+    <div class="grid" style="margin-bottom:12px">
+      <div class="kv"><div>Open</div><div>${r.open_n}</div></div>
+      <div class="kv"><div>Closed</div><div>${r.closed_n}</div></div>
+      <div class="kv"><div>Winners</div><div>${r.closed_n ? Math.round(100 * r.wins / r.closed_n) + '%' : '–'} <span class="note">(${r.wins})</span></div></div>
+      <div class="kv"><div>Stopped out</div><div>${r.stops}</div></div>
+      <div class="kv"><div>Realized</div><div>${signedSol(r.realized_sol)} SOL</div></div>
+    </div>
+    <div class="panel"><h3>Holding (${r.open_n})</h3>${r.open_n ? `<div style="overflow-x:auto"><table>
+      <tr><th>Coin</th><th>MC now</th><th>Return</th><th>P&amp;L SOL</th></tr>${open}</table></div>`
+      : '<p class="empty" style="padding:20px 10px">Nothing open. The wallet buys the next Buying now alert by itself.</p>'}</div>
+    ${r.closed_n ? `<div class="panel"><h3>Sold (latest ${r.closed.length})</h3><div style="overflow-x:auto"><table>
+      <tr><th>Coin</th><th>Entry MC</th><th>Return</th><th>P&amp;L SOL</th></tr>${closed}</table></div></div>` : ''}
+    <p class="note">Buys ${r.size_sol} SOL of every coin the bot alerts as Buying now (the Discord and Telegram alert), 2 s after the alert.
+      It never sells on its own except at the −${r.stop_pct}% stop loss; you sell the rest with the Sell button, at the price at that moment.
+      Costs: ${r.fee_pct}% per side (pump.fun + app) and ${r.tx_sol} SOL per transaction, plus the price impact on the curve.
+      Simulated: no wallet, no real orders. Updates every 10 s.</p>`;
+  document.querySelectorAll('[data-sell]').forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Selling…';
+    try { const x = await api(`/api/paper/sell/${b.dataset.sell}`, { method: 'POST' }); toast(`Sold: ${signedSol(x.pnl_sol)} SOL`, x.pnl_sol >= 0 ? '#22c55e' : '#ef4444'); }
+    catch (e) { toast(esc(e.message), '#ef4444'); }
+    renderPaper();
+  });
+  if (r.curve.length) { const box = $('#pChart'); box.innerHTML = balanceChart(r.curve, r.start_sol, Math.max(280, box.clientWidth)).html; }
+}
+
+async function renderScan(hours) {
   hours = hours || +(localStorage.paperHours || 168);
   const r = await api(`/api/scan/page?hours=${hours}`);
   const usdOf = v => r.sol_usd && v != null ? ` (${v >= 0 ? '+' : '−'}$${fmt(Math.abs(v * r.sol_usd))})` : '';
@@ -544,7 +598,7 @@ async function renderPaper(hours) {
       sell half when sellers win 30 s, the rest on the next signal, at −${r.stop_pct}%, after 1 h or at migration; add ${r.add_sol} SOL once on a ${r.whale_sol} SOL whale buy while in profit.
       Fills 2 s late at the curve price, with your costs: ${r.fee_pct}% per side (pump.fun + app) and ${r.tx_sol} SOL per transaction, plus our own price impact.
       Simulated: no wallet, no real orders. The balance books each trade when it ends.</p>`;
-  document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { localStorage.paperHours = b.dataset.h; renderPaper(+b.dataset.h); });
+  document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { localStorage.paperHours = b.dataset.h; renderScan(+b.dataset.h); });
   if (!r.trades) return;
   const box = $('#pChart'), c = balanceChart(r.curve, r.start_sol, Math.max(280, box.clientWidth)); box.innerHTML = c.html;
   const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), xh = svg.querySelector('.xh'), xd = svg.querySelector('.xd');
@@ -640,6 +694,7 @@ async function render() {
   if (route() !== 'feed') loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false));
   setInterval(() => loadFeed(true).catch(e => setLive(e.locked ? 'locked' : false)), 10000);
   setInterval(() => { if (route() === 'hot') renderHot(true).catch(() => {}); }, 10000);
+  setInterval(() => { if (route() === 'paper') renderPaper(true).catch(() => {}); }, 10000);
 })();
 </script>
 </body>

@@ -8,6 +8,7 @@ from .hot import HotBoard
 from .gmgn import GMGN
 from .runners import RunnerBoard
 from .scanner import ScannerPaper
+from .paper import PaperWallet
 from .mc_alerts import McAlerts
 from .lab import LabPaper
 from .metadata import fetch_metadata
@@ -50,6 +51,7 @@ class Engine:
         self.hot = HotBoard(cfg, store, db)
         self.scanner = ScannerPaper(cfg, store, db) if getattr(cfg, 'scan_paper', False) else None
         self.lab = LabPaper(cfg, store, db) if getattr(cfg, 'lab', False) else None
+        self.paper = PaperWallet(cfg, store, db, market) if getattr(cfg, 'paper_live', False) else None
         self.mc_alerts = McAlerts(cfg, store, db, notifier, client, market) if getattr(cfg, 'mc_alerts', False) and market else None
         self.runners = RunnerBoard(cfg, db, market, notifier, recheck=self.recheck) if market else None
         self.sem = asyncio.Semaphore(4)
@@ -569,6 +571,15 @@ class Engine:
         finally:
             self.scanner.running = False
 
+    async def _paper_guarded(self, now):
+        self.paper.running = True
+        try:
+            await self.paper.step(now)
+        except Exception:
+            log.exception('paper wallet failed')
+        finally:
+            self.paper.running = False
+
     async def _hot_outcomes_guarded(self, now):
         try:
             await self.update_hot_outcomes(now)
@@ -594,6 +605,8 @@ class Engine:
                     last_runners = now; asyncio.create_task(self._runners_guarded(now))
                 if now - last_quotes >= 30:
                     last_quotes = now; asyncio.create_task(self._quotes_guarded(now))
+                if self.paper and not self.paper.running:
+                    asyncio.create_task(self._paper_guarded(now))
                 if self.mc_alerts and not self.mc_alerts.running:
                     asyncio.create_task(self._mc_guarded(now))
                 if self.lab and self.market and now - last_lab >= 60 and not self.lab.running:
