@@ -73,12 +73,16 @@ class PaperWallet:
             self.db._q('INSERT INTO paper_refills VALUES (?, ?)', (now, round(self.start - c, 6)))
 
     # ---------- prices ----------
-    def _curve(self, m):
-        """(price in SOL, quoted) from the live feed, or (None, None) when it does not hold the coin or it left the curve."""
+    def _curve(self, m, now=None):
+        """(price in SOL, quoted) from the live feed, or (None, None) when it does not hold the coin, it left the curve, or its last
+        trade is over a minute old (the feed misses some trades and migrations: Dec 30, $LUNA was stopped at a curve price ~25% above
+        its PumpSwap price; DexScreener is used then)."""
         with self.store.lock:
             L = self.store.trades.get(m); mig = m in self.store.migrated
             last = L[-1] if L else None
         if not last or mig or not last.get('sol_curve', True) or not last.get('price'):
+            return None, None
+        if now is not None and now - last['t'] > 60:
             return None, None
         return last['price'], bool(last.get('q'))
 
@@ -160,7 +164,7 @@ class PaperWallet:
             return
         off = []
         for r in opens:
-            p, _q = self._curve(r['mint'])
+            p, _q = self._curve(r['mint'], now)
             if p is None:
                 off.append(r); continue
             self._check(r, p, True, now)
@@ -212,7 +216,7 @@ class PaperWallet:
         if not found:
             return None
         r = found[0]
-        p, _q = self._curve(r['mint']); on_curve = p is not None
+        p, _q = self._curve(r['mint'], now); on_curve = p is not None
         if p is None and self.market:
             try:
                 p = self._dex_price_sol((await self.market.tokens_many([r['mint']])).get(r['mint']), await self._sol_usd())

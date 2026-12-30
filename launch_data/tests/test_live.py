@@ -212,3 +212,14 @@ class LaunchOnlyFeedTest(unittest.TestCase):
         finally:
             if old is not None: sys.modules['websockets'] = old
         self.assertEqual(sent[0]['params'][0]['mentions'], [live.PUMP_MINT_AUTHORITY])
+
+
+class OrphanKeepTest(unittest.TestCase):
+    def test_orphans_keep_only_the_last_20_minutes(self):
+        from launch_risk import live
+        st = live.LiveStore(); now = 100_000.0
+        st.trades['OLDCOIN'] = [{'t': now - 3000 + k * 10, 'price': 1e-7} for k in range(300)]      # 50 min of trades, still trading
+        st.trades['QUIET'] = [{'t': now - 1500, 'price': 1e-7}]                                     # quiet for 25 min
+        st._prune(now)
+        self.assertNotIn('QUIET', st.trades)
+        self.assertGreaterEqual(min(x['t'] for x in st.trades['OLDCOIN']), now - live.ORPHAN_KEEP_S)

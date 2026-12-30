@@ -155,6 +155,14 @@ class PaperWalletTest(unittest.TestCase):
         st.price('A', 1110, P0 * 1.6); asyncio.run(w.step(1111))          # above the 1.5x lock: held
         self.assertEqual(w.page(SOL)['open_n'], 1)
 
+    def test_a_stale_curve_price_is_not_used_for_the_stop(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1010, P0 * 0.5)                                    # last trade seen; then the feed hears nothing
+        self.assertEqual(w._curve('A', 1030)[0], P0 * 0.5)
+        self.assertEqual(w._curve('A', 1100), (None, None))               # 90 s old: DexScreener decides instead
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)

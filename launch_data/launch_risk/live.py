@@ -6,6 +6,7 @@ from .stats import HourlyStats, WINDOW_S
 from .creators import CreatorDB
 
 KEEP_S = 3 * 3600; MAX_TOKENS = 60_000; MAX_EXPIRED = 100_000
+ORPHAN_KEEP_S = 1200
 
 
 class LiveStore:
@@ -163,12 +164,16 @@ class LiveStore:
         while self.trades and len(self.trades) > self.max_tokens: self._drop(next(iter(self.trades)))
         old = [m for m, t in list(self.created.items()) if t < cut]
         for m in old: self.expire(m)
-        if now - getattr(self, '_orphan_prune_t', 0) > 60:     # tokens whose CreateEvent we never saw: drop when quiet for keep_s
+        if now - getattr(self, '_orphan_prune_t', 0) > 60:     # tokens whose CreateEvent we never saw: drop when quiet
             self._orphan_prune_t = now
-            for m in [m for m, L in list(self.trades.items()) if m not in self.created and (not L or L[-1]['t'] < cut)]: self._drop(m)
-            for m, L in list(self.trades.items()):      # an orphan keeps only its last keep_s of trades
-                if m not in self.created and L and L[0]['t'] < cut:
-                    self.trades[m] = [x for x in L if x['t'] >= cut]
+            # orphans keep only ORPHAN_KEEP_S of trades: most are established coins launched before our window, and keeping 3 h of
+            # their trades made memory grow ~150 MiB/h (Dec 30: 766,000 trades, 11,000 of the 18,000 coins held were orphans). A
+            # missed launch is adopted within a minute or two of getting busy, and its early trades come back from the chain.
+            ocut = now - min(self.keep_s, ORPHAN_KEEP_S)
+            for m in [m for m, L in list(self.trades.items()) if m not in self.created and (not L or L[-1]['t'] < ocut)]: self._drop(m)
+            for m, L in list(self.trades.items()):
+                if m not in self.created and L and L[0]['t'] < ocut:
+                    self.trades[m] = [x for x in L if x['t'] >= ocut]
             for m in [m for m, t in list(self.migrated.items()) if t < cut and m not in self.created and m not in self.trades]:
                 self.migrated.pop(m, None)       # migrations of coins we hold nothing else about
         self.gaps = [g for g in self.gaps if g >= cut]
