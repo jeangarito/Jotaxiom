@@ -519,7 +519,7 @@ async function renderPaper(quiet) {
       <td><a href="#/token/${esc(t.mint)}"><b>$${esc(t.symbol || t.mint.slice(0, 4))}</b></a><div class="note">bought ${when(t.opened_t)}</div>
         <div class="note">stop at ${usd(t.stop_mc_usd)} MC</div></td>
       <td>${usd(t.mc_usd)}<div class="note">in at ${usd(t.entry_mc_usd)}</div></td>
-      <td>${pct(100 * (t.x - 1))}<div class="note">peak ${t.peak_x.toFixed(2)}x</div></td>
+      <td>${pct(100 * t.pnl_sol / t.cost_sol)}<div class="note">price ${t.x.toFixed(2)}x · peak ${t.peak_x.toFixed(2)}x</div></td>
       <td>${signedSol(t.pnl_sol)}<div class="note">${t.value_sol.toFixed(3)} SOL</div>
         <button class="btn" data-sell="${t.id}" style="margin-top:4px">Sell</button></td>
 </tr>`).join('');
@@ -531,7 +531,7 @@ async function renderPaper(quiet) {
       <td>${signedSol(t.pnl_sol)}</td>
 </tr>`).join('');
   $('#view').innerHTML = `
-    <div class="panel"><h3>Fake wallet · ${r.size_sol} SOL on every Buying now alert</h3>
+    <div class="panel"><h3>Fake wallet · ${r.size_sol} SOL on every healthy Buying now alert</h3>
       <div class="big ${r.pnl_sol >= 0 ? 'good' : 'bad'}">${sol(r.equity_sol)}</div>
       <div class="note">${r.pnl_sol >= 0 ? '+' : '−'}${Math.abs(r.pnl_sol).toFixed(2)} SOL${usdOf(r.pnl_sol)} from ${r.start_sol} SOL ·
         cash ${sol(r.cash_sol)} · open coins ${sol(r.open_value_sol)}${r.since ? ` · started ${when(r.since)}` : ''}</div>
