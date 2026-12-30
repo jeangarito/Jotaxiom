@@ -390,6 +390,8 @@ class Engine:
             info = self.store.quotes.get(q) or {}
             dec = info.get('decimals')
             if dec is None:
+                if len(self.quote_dec_tried) > 5000:
+                    self.quote_dec_tried = {k: v for k, v in self.quote_dec_tried.items() if v > now - 300}
                 if self.quote_dec_tried.get(q, 0) > now - 300:
                     continue
                 self.quote_dec_tried[q] = now
@@ -418,6 +420,8 @@ class Engine:
 
     QUOTE_JUMP_X = 3.0          # a quote token's SOL price moving more than this between two checks (30 s) is suspect
     QUOTE_JUMP_CONFIRM = 3      # ...and is used only once the same new level is seen this many times in a row
+    QUOTE_HUGE_X = 100.0        # beyond 100x (a decimals slip, a fake pool): the new level must hold ~10 minutes
+    QUOTE_HUGE_CONFIRM = 20
 
     def _quote_price_ok(self, q, new, old, symbol):
         """Guards the SOL price of a quote token (HYPE, WBTC, a stock...). Every trade of the coins paired with it is converted at
@@ -428,14 +432,37 @@ class Engine:
             return True
         prev = self.quote_jumps.get(q)
         n = prev[1] + 1 if prev and 0.8 <= new / prev[0] <= 1.25 else 1
-        if n >= self.QUOTE_JUMP_CONFIRM:
+        need = self.QUOTE_HUGE_CONFIRM if max(new / old, old / new) > self.QUOTE_HUGE_X else self.QUOTE_JUMP_CONFIRM
+        if n >= need:
             self.quote_jumps.pop(q, None)
             log.warning('quote %s (%s) price moved %.4g -> %.4g SOL, confirmed %d times: using it', q, symbol, old, new, n)
             return True
         self.quote_jumps[q] = (new, n)
         log.warning('quote %s (%s) price jump %.4g -> %.4g SOL (%.0fx) ignored for now (%d/%d)', q, symbol, old, new,
-                    max(new / old, old / new), n, self.QUOTE_JUMP_CONFIRM)
+                    max(new / old, old / new), n, need)
         return False
+
+    def memory_stats(self):
+        """Sizes of what the process keeps in memory (admin /api/debug/memory), to find what grows."""
+        st = self.store
+        with st.lock:
+            out = {'store_created': len(st.created), 'store_trades_coins': len(st.trades),
+                   'store_trades_rows': sum(len(v) for v in st.trades.values()), 'store_meta': len(st.meta),
+                   'store_migrated': len(st.migrated), 'store_expired': len(getattr(st, 'expired', ()))}
+        out.update(meta_cache=len(self.meta_cache), names=len(self.names), seen_names=len(self._seen_names), x_posts=len(self.x_posts),
+                   adopt_tried=len(self.adopt_tried), quote_dec_tried=len(self.quote_dec_tried), busy=len(self.busy),
+                   hot_members=len(self.hot.members))
+        if self.market:
+            out.update(market_tok=len(self.market._tok), market_ref=len(self.market._ref))
+        if self.mc_alerts:
+            out.update(mc_tried=len(self.mc_alerts.tried), mc_done=len(self.mc_alerts.done))
+        if self.runners:
+            out.update(runner_members=len(self.runners.members), runner_held=len(self.runners.held))
+        if self.scanner:
+            out.update(scanner_done=len(self.scanner.done))
+        if self.lab:
+            out.update(lab_done=len(self.lab.done))
+        return out
 
     async def _discord_guarded(self, now):
         dc = getattr(self.notify, 'discord', None)

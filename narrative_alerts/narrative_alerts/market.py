@@ -100,7 +100,14 @@ class Market:
                 t = parse_dexscreener(pairs, m)
                 if t:
                     out[m] = t; self._tok[m] = (time.time(), t)
+        self._trim_tok()
         return out
+
+    def _trim_tok(self):
+        # the batch lookups (runners, outcomes, paper) filled this cache without ever trimming it: it grew all day
+        if len(self._tok) > 2000:
+            for k in list(self._tok)[:len(self._tok) - 1500]:
+                self._tok.pop(k, None)
 
     async def quotes_usd(self, mints):
         """mint -> (dollar price, symbol, name) for the tokens pump.fun coins are paired with instead of SOL (USDC, tokenized

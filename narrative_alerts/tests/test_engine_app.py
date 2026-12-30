@@ -49,6 +49,11 @@ class EngineTest(unittest.TestCase):
         row = asyncio.run(e.evaluate('MINT1'))
         return e, row, notifier, judge
 
+    def test_memory_stats_counts_what_is_held(self):
+        e, row, notifier, judge = self.run_engine(9)
+        ms = e.memory_stats()
+        self.assertEqual(ms['store_created'], len(self.store.created)); self.assertGreater(ms['store_trades_rows'], 0)
+
     def test_high_story_alerts_once(self):
         e, row, notifier, judge = self.run_engine(90)
         self.assertEqual(row['status'], 'rated'); self.assertIn(row['tier'], ('very_high', 'high'))
