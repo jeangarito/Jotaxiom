@@ -265,9 +265,11 @@ def page(rows: list[dict], size_sol: float, start_sol: float, sol_usd: float | N
     for x in res:
         x['exit_t'] = (x.get('entry_t') or 0) + (x.get('hold_s') or 0)
     res.sort(key=lambda x: x['exit_t'])
-    bal, low, high, curve = start_sol, start_sol, start_sol, []
+    bal, low, high, curve, broke_t = start_sol, start_sol, start_sol, [], None
     for x in res:
         bal += x['pnl_sol']; low = min(low, bal); high = max(high, bal)
+        if broke_t is None and bal < size_sol:
+            broke_t = x['exit_t']           # from here a real wallet could not open another trade
         curve.append([round(x['exit_t']), round(bal, 4)])
     rets = [x['ret_pct'] for x in res]
     pnl = round(bal - start_sol, 4)
@@ -279,7 +281,7 @@ def page(rows: list[dict], size_sol: float, start_sol: float, sol_usd: float | N
             'wins': sum(1 for v in rets if v > 0), 'avg_ret_pct': round(statistics.mean(rets), 1) if rets else None,
             'median_ret_pct': round(statistics.median(rets), 1) if rets else None,
             'best': {k: best.get(k) for k in ('symbol', 'ret_pct', 'mint')} if best else None,
-            'lowest_sol': round(low, 4), 'highest_sol': round(high, 4), 'curve': curve,
+            'lowest_sol': round(low, 4), 'highest_sol': round(high, 4), 'curve': curve, 'broke_t': broke_t,
             'items': [{k: x.get(k) for k in keep} for x in reversed(res[-limit:])]}
 
 

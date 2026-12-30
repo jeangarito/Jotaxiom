@@ -153,6 +153,11 @@ class LiveStore:
         self.stats.prune_and_save(now)
 
     def _prune(self, now):
+        # at most once a second: scanning every token held on each of ~500 messages a second saturated the CPU once the 3 h
+        # window filled (Dec 2026), the feed fell behind and launches were missed
+        if 0 <= now - getattr(self, '_prune_t', -1e18) < 1.0:
+            return
+        self._prune_t = now
         self._finalize(now)
         cut = now - self.keep_s
         while self.trades and len(self.trades) > self.max_tokens: self._drop(next(iter(self.trades)))

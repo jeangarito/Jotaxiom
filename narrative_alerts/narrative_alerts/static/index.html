@@ -524,6 +524,7 @@ async function renderPaper(hours) {
 </tr>`).join('');
   $('#view').innerHTML = `
     <div class="chips">${chips}</div>
+    ${r.broke_t ? `<div class="panel bad">💸 The fake wallet ran out at ${when(r.broke_t)}: from then on a real wallet could not have opened another ${r.size_sol} SOL trade. Trades keep being simulated to measure the rules.</div>` : ''}
     ${r.enabled ? '' : '<div class="panel warn">Scanner paper is off (SCAN_PAPER=false): no new trades are being simulated.</div>'}
     <div class="panel"><h3>Fake wallet · ${r.size_sol} SOL per trade</h3>
       <div class="big ${r.pnl_sol >= 0 ? 'good' : 'bad'}">${sol(r.balance_sol)}</div>

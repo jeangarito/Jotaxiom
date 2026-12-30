@@ -22,7 +22,9 @@ class PaperPageTest(unittest.TestCase):
         self.assertEqual([c[1] for c in p['curve']], [19.6, 20.6])        # b ended first (short hold)
         self.assertEqual((p['lowest_sol'], p['highest_sol']), (19.6, 20.6))
         self.assertEqual(p['items'][0]['mint'], 'a')                      # newest exit first
-        self.assertEqual(p['best']['symbol'], 'A'); self.assertEqual(p['wins'], 1)
+        self.assertEqual(p['best']['symbol'], 'A'); self.assertEqual(p['wins'], 1); self.assertIsNone(p['broke_t'])
+        bust = scanner.page([trade(f'l{i}', now - 5000 + i * 100, -30) for i in range(40)], 2.0, 20.0, None)
+        self.assertLess(bust['balance_sol'], 0); self.assertIsNotNone(bust['broke_t'])
 
     def test_whale_add_still_counts_and_empty_is_fine(self):
         self.assertEqual(scanner.page([trade('w', time.time(), 10, cost=2.5)], 2.0, 20, None)['trades'], 1)
