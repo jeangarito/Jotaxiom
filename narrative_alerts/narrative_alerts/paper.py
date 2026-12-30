@@ -63,6 +63,21 @@ class PaperWallet:
             return None, None
         return last['price'], bool(last.get('q'))
 
+    async def _sol_usd(self):
+        try:
+            return await self.market.sol_usd()
+        except Exception:
+            return None
+
+    @staticmethod
+    def _dex_price_sol(t, sol_usd):
+        """DexScreener price in SOL: its SOL price when the pair is quoted in SOL, else the USD price over SOL/USD, else none."""
+        if not t:
+            return None
+        if t.get('price_sol'):
+            return t['price_sol']
+        return t['price_usd'] / sol_usd if t.get('price_usd') and sol_usd else None
+
     def _proceeds(self, tokens, price, on_curve):
         gross = _sell(tokens, price) if on_curve else tokens * price
         return gross * (1 - self.fee) - self.tx
@@ -119,8 +134,9 @@ class PaperWallet:
                 mk = await self.market.tokens_many([r['mint'] for r in off])
             except Exception:
                 mk = {}
+            sol = await self._sol_usd()
             for r in off:
-                p = (mk.get(r['mint']) or {}).get('price_sol')
+                p = self._dex_price_sol(mk.get(r['mint']), sol)
                 if p:
                     self._check(r, p, False, now)
 
@@ -148,7 +164,7 @@ class PaperWallet:
         p, _q = self._curve(r['mint']); on_curve = p is not None
         if p is None and self.market:
             try:
-                p = ((await self.market.tokens_many([r['mint']])).get(r['mint']) or {}).get('price_sol')
+                p = self._dex_price_sol((await self.market.tokens_many([r['mint']])).get(r['mint']), await self._sol_usd())
             except Exception:
                 p = None
         if not p:

@@ -85,6 +85,15 @@ class PaperWalletTest(unittest.TestCase):
         pg = w.page(SOL)
         self.assertEqual([o['mint'] for o in pg['open']], ['NEW']); self.assertEqual(pg['skipped_n'], 0)
 
+    def test_a_wbtc_pair_price_is_converted_from_usd_not_read_as_sol(self):
+        from narrative_alerts.market import parse_dexscreener
+        pair = {'chainId': 'solana', 'baseToken': {'address': 'S'}, 'quoteToken': {'address': '3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh'},
+                'dexId': 'raydium', 'priceNative': '1.039e-10', 'priceUsd': '0.0000055', 'marketCap': 5500, 'liquidity': {'usd': 9000}}
+        t = parse_dexscreener([pair], 'S')
+        self.assertIsNone(t['price_sol'])
+        self.assertAlmostEqual(PaperWallet._dex_price_sol(t, 190.0), 0.0000055 / 190)
+        self.assertIsNone(PaperWallet._dex_price_sol(t, None))           # no SOL/USD: no reading rather than a wrong one
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)

@@ -53,7 +53,9 @@ def parse_dexscreener(pairs, mint):
             mc = mc * ratio if mc else None; liq_usd = 2 * quote * quote_usd
     ch, tx = p.get('priceChange') or {}, (p.get('txns') or {}).get('h1') or {}
     return {'source': 'dexscreener', 'mc_usd': mc, 'price_usd': price_usd,
-            'price_sol': price_native, 'dex': dex, 'price_from_reserves': suspect, 'on_curve': dex == 'pumpfun',
+            # priceNative is in the pair's quote token: only a SOL price when the pair is quoted in SOL (Dec 30: a WBTC pair's
+            # price was read as SOL and the paper wallet stopped out a coin that had not moved)
+            'price_sol': price_native if ((p.get('quoteToken') or {}).get('address') == WSOL) else None, 'dex': dex, 'price_from_reserves': suspect, 'on_curve': dex == 'pumpfun',
             'change_pct': {} if suspect else {k: ch.get(k) for k in ('m5', 'h1', 'h6', 'h24') if ch.get(k) is not None},
             'volume_h24_usd': num((p.get('volume') or {}).get('h24')), 'liquidity_usd': liq_usd,
             'txns_h1': (tx.get('buys') or 0) + (tx.get('sells') or 0),
