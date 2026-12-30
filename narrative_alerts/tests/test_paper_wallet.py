@@ -17,7 +17,7 @@ class Store:
 
 
 def cfg(**kw):
-    c = dict(paper_only_healthy=True, paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
+    c = dict(paper_refill=True, paper_only_healthy=True, paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
              scan_fee_pct=2.25, scan_tx_cost_sol=0.0042)
     c.update(kw); return SimpleNamespace(**c)
 
@@ -40,7 +40,7 @@ class PaperWalletTest(unittest.TestCase):
         asyncio.run(w.step(1101))
         pg = w.page(SOL)
         self.assertEqual(pg['open_n'], 1); self.assertEqual(pg['closed_n'], 0)
-        self.assertAlmostEqual(pg['cash_sol'], 20 - 2.0042, places=4)
+        self.assertAlmostEqual(pg['cash_sol'], 20.0, places=4); self.assertAlmostEqual(pg['refilled_sol'], 2.0042, places=4)
         self.assertGreater(pg['open'][0]['x'], 9.9)
         self.assertGreater(pg['equity_sol'], 30)
 
@@ -68,7 +68,7 @@ class PaperWalletTest(unittest.TestCase):
         self.assertIsNone(asyncio.run(w.sell(pid, 1102)))              # already sold
 
     def test_not_alerted_coins_are_never_bought_and_cash_runs_out(self):
-        db, st, w = setup(paper_start_sol=5.0)
+        db, st, w = setup(paper_start_sol=5.0, paper_refill=False)
         st.price('X', 1000, P0)                                          # no alert: never bought
         for i, m in enumerate('ABC'):
             st.price(m, 1000 + i, P0); alert(db, m, 1000 + i)
@@ -104,6 +104,18 @@ class PaperWalletTest(unittest.TestCase):
         pg = w.page(SOL)
         self.assertEqual([o['mint'] for o in pg['open']], ['OK'])
         self.assertEqual(pg['skipped_by'], {'risky alert': 1, 'blocked by the app': 1})
+
+    def test_refill_keeps_cash_at_the_start_and_profit_takes_it_out(self):
+        db, st, w = setup(paper_start_sol=5.0)
+        for i, m in enumerate('ABCD'):
+            st.price(m, 1000 + i, P0); alert(db, m, 1000 + i)
+        asyncio.run(w.step(1010))
+        pg = w.page(SOL)
+        self.assertEqual(pg['open_n'], 4); self.assertEqual(pg['skipped_n'], 0)
+        self.assertGreaterEqual(pg['cash_sol'], 5.0 - 1e-6)
+        self.assertGreater(pg['refills_n'], 0)
+        self.assertAlmostEqual(pg['pnl_sol'], pg['equity_sol'] - 5.0 - pg['refilled_sol'], places=3)
+        self.assertLess(pg['pnl_sol'], 0)                                 # costs only: nothing moved yet
 
     def test_reset_hides_older_positions(self):
         db, st, w = setup()

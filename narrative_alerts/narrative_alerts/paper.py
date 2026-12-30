@@ -18,7 +18,8 @@ SCHEMA = '''CREATE TABLE IF NOT EXISTS paper_positions (id INTEGER PRIMARY KEY A
     alert_t REAL, opened_t REAL, entry_price REAL, tokens REAL, cost_sol REAL, entry_mc_usd REAL, quoted INTEGER,
     peak_price REAL, last_price REAL, last_price_t REAL, closed_t REAL, exit_price REAL, got_sol REAL, reason TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS paper_positions_mint ON paper_positions(mint);
-CREATE INDEX IF NOT EXISTS paper_positions_t ON paper_positions(opened_t);'''
+CREATE INDEX IF NOT EXISTS paper_positions_t ON paper_positions(opened_t);
+CREATE TABLE IF NOT EXISTS paper_refills (t REAL, sol REAL);'''
 COLS = ('id', 'mint', 'symbol', 'status', 'alert_t', 'opened_t', 'entry_price', 'tokens', 'cost_sol', 'entry_mc_usd', 'quoted',
         'peak_price', 'last_price', 'last_price_t', 'closed_t', 'exit_price', 'got_sol', 'reason')
 
@@ -51,7 +52,18 @@ class PaperWallet:
     def cash(self):
         r = self.db._q("SELECT COALESCE(SUM(cost_sol), 0), COALESCE(SUM(got_sol), 0) FROM paper_positions WHERE opened_t >= ? "
                        "AND status != 'skipped'", (self.since,))[0]
-        return self.start - r[0] + r[1]
+        return self.start - r[0] + r[1] + self.refilled()
+
+    def refilled(self):
+        return self.db._q('SELECT COALESCE(SUM(sol), 0) FROM paper_refills WHERE t >= ?', (self.since,))[0][0]
+
+    def _refill(self, now):
+        """PAPER_REFILL: cash never stays under the starting amount; the top-ups are counted, and the P&L takes them out."""
+        if not getattr(self.cfg, 'paper_refill', True):
+            return
+        c = self.cash()
+        if c < self.start - 1e-9:
+            self.db._q('INSERT INTO paper_refills VALUES (?, ?)', (now, round(self.start - c, 6)))
 
     # ---------- prices ----------
     def _curve(self, m):
@@ -85,8 +97,10 @@ class PaperWallet:
     # ---------- one step (every few seconds from the engine) ----------
     async def step(self, now=None):
         now = now or time.time()
+        self._refill(now)
         await self._open_new(now)
         await self._watch(now)
+        self._refill(now)
 
     async def _open_new(self, now):
         have = {r[0] for r in self.db._q('SELECT mint FROM paper_positions WHERE opened_t >= ?', (self.since,))}
@@ -114,6 +128,8 @@ class PaperWallet:
             else:
                 tokens = (self.size * (1 - self.fee)) / p if quoted else _buy(self.size * (1 - self.fee), p)
                 cost = self.size + self.tx; cash -= cost
+                if getattr(self.cfg, 'paper_refill', True) and cash < self.start:
+                    self.db._q('INSERT INTO paper_refills VALUES (?, ?)', (now, round(self.start - cash, 6))); cash = self.start
                 row.update(status='open', entry_price=p, tokens=tokens, cost_sol=cost, peak_price=p, last_price=p, last_price_t=now,
                            entry_mc_usd=round(p * SUPPLY * (a.get('sol_usd') or 0)) or a.get('mc_usd'))
                 log.info('paper buy %s $%s %.2f SOL at $%s MC', m, a.get('symbol'), self.size, row['entry_mc_usd'])
@@ -210,10 +226,12 @@ class PaperWallet:
             bal += r['got_sol'] - r['cost_sol']; curve.append([round(r['closed_t']), round(bal, 4)])
         pnl_closed = [r['got_sol'] - r['cost_sol'] for r in closed]
         equity = cash + value
+        refills = self.refilled(); n_refills = self.db._q('SELECT COUNT(*) FROM paper_refills WHERE t >= ?', (self.since,))[0][0]
+        pnl = equity - self.start - refills
         return {'start_sol': self.start, 'size_sol': self.size, 'stop_pct': self.stop * 100, 'fee_pct': self.fee * 100, 'tx_sol': self.tx,
                 'since': self.since or None, 'sol_usd': sol_usd, 'cash_sol': round(cash, 4), 'open_value_sol': round(value, 4),
-                'equity_sol': round(equity, 4), 'pnl_sol': round(equity - self.start, 4),
-                'pnl_usd': round((equity - self.start) * sol_usd, 2) if sol_usd else None,
+                'equity_sol': round(equity, 4), 'pnl_sol': round(pnl, 4), 'refills_n': n_refills, 'refilled_sol': round(refills, 4),
+                'pnl_usd': round(pnl * sol_usd, 2) if sol_usd else None,
                 'open_n': len(opens), 'closed_n': len(closed), 'skipped_n': len(skipped), 'skipped_by': skip_why,
                 'wins': sum(1 for v in pnl_closed if v > 0), 'stops': sum(1 for r in closed if r['reason'] == 'stop_loss'),
                 'realized_sol': round(sum(pnl_closed), 4), 'curve': curve, 'open': out_open,

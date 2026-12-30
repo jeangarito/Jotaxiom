@@ -532,12 +532,12 @@ async function renderPaper(quiet) {
 </tr>`).join('');
   $('#view').innerHTML = `
     <div class="panel"><h3>Fake wallet · ${r.size_sol} SOL on every healthy Buying now alert</h3>
-      <div class="big ${r.pnl_sol >= 0 ? 'good' : 'bad'}">${sol(r.equity_sol)}</div>
-      <div class="note">${r.pnl_sol >= 0 ? '+' : '−'}${Math.abs(r.pnl_sol).toFixed(2)} SOL${usdOf(r.pnl_sol)} from ${r.start_sol} SOL ·
+      <div class="big ${r.pnl_sol >= 0 ? 'good' : 'bad'}">${r.pnl_sol >= 0 ? '+' : '−'}${Math.abs(r.pnl_sol).toFixed(2)} SOL</div>
+      <div class="note">profit${usdOf(r.pnl_sol)} after ${r.refills_n || 0} refills (${(r.refilled_sol || 0).toFixed(2)} SOL added to keep ${r.start_sol} SOL of cash) · wallet ${sol(r.equity_sol)} ·
         cash ${sol(r.cash_sol)} · open coins ${sol(r.open_value_sol)}${r.since ? ` · started ${when(r.since)}` : ''}</div>
       ${r.curve.length ? `<div class="chart" id="pChart"></div>` : ''}
     </div>
-    ${r.cash_sol < r.size_sol + r.tx_sol ? `<div class="panel warn">Not enough cash for the next ${r.size_sol} SOL buy: sell something to free cash. Alerts skipped for cash: ${(r.skipped_by || {})["not enough cash"] || 0}.</div>` : ''}
+    ${!r.refills_n && r.cash_sol < r.size_sol + r.tx_sol ? `<div class="panel warn">Not enough cash for the next ${r.size_sol} SOL buy: sell something to free cash. Alerts skipped for cash: ${(r.skipped_by || {})["not enough cash"] || 0}.</div>` : ''}
     <div class="grid" style="margin-bottom:12px">
       <div class="kv"><div>Open</div><div>${r.open_n}</div></div>
       <div class="kv"><div>Closed</div><div>${r.closed_n}</div></div>
