@@ -235,6 +235,15 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
             sol = None
         return {'enabled': True, **paper.page(sol)}
 
+    @app.post('/api/paper/pause')
+    async def paper_pause(req: Request):
+        admin(req)
+        if paper is None:
+            raise HTTPException(404, 'paper wallet is off')
+        body = await req.json()
+        paper.set_paused(bool(body.get('paused')))
+        return {'paused': paper.paused()}
+
     @app.post('/api/paper/sell/{pid}')
     async def paper_sell(pid: int, req: Request):
         admin(req)

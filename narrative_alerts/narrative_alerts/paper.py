@@ -54,6 +54,13 @@ class PaperWallet:
                        "AND status != 'skipped'", (self.since,))[0]
         return self.start - r[0] + r[1] + self.refilled()
 
+    def paused(self) -> bool:
+        """The owner paused the buys from the Paper page (while away). Stop losses keep working."""
+        return self.db.get('paper_paused') == '1'
+
+    def set_paused(self, on: bool, now=None):
+        self.db.put('paper_paused', '1' if on else '0'); self.db.put('paper_paused_t', now or time.time())
+
     def refilled(self):
         return self.db._q('SELECT COALESCE(SUM(sol), 0) FROM paper_refills WHERE t >= ?', (self.since,))[0][0]
 
@@ -98,7 +105,8 @@ class PaperWallet:
     async def step(self, now=None):
         now = now or time.time()
         self._refill(now)
-        await self._open_new(now)
+        if not self.paused():
+            await self._open_new(now)
         await self._watch(now)
         self._refill(now)
 
@@ -228,7 +236,7 @@ class PaperWallet:
         equity = cash + value
         refills = self.refilled(); n_refills = self.db._q('SELECT COUNT(*) FROM paper_refills WHERE t >= ?', (self.since,))[0][0]
         pnl = equity - self.start - refills
-        return {'start_sol': self.start, 'size_sol': self.size, 'stop_pct': self.stop * 100, 'fee_pct': self.fee * 100, 'tx_sol': self.tx,
+        return {'paused': self.paused(), 'paused_t': float(self.db.get('paper_paused_t') or 0) or None, 'start_sol': self.start, 'size_sol': self.size, 'stop_pct': self.stop * 100, 'fee_pct': self.fee * 100, 'tx_sol': self.tx,
                 'since': self.since or None, 'sol_usd': sol_usd, 'cash_sol': round(cash, 4), 'open_value_sol': round(value, 4),
                 'equity_sol': round(equity, 4), 'pnl_sol': round(pnl, 4), 'refills_n': n_refills, 'refilled_sol': round(refills, 4),
                 'pnl_usd': round(pnl * sol_usd, 2) if sol_usd else None,

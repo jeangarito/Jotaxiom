@@ -117,6 +117,20 @@ class PaperWalletTest(unittest.TestCase):
         self.assertAlmostEqual(pg['pnl_sol'], pg['equity_sol'] - 5.0 - pg['refilled_sol'], places=3)
         self.assertLess(pg['pnl_sol'], 0)                                 # costs only: nothing moved yet
 
+    def test_paused_wallet_buys_nothing_but_stops_still_work(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        w.set_paused(True, 1004)
+        st.price('B', 1010, P0); alert(db, 'B', 1010)
+        st.price('A', 1011, P0 * 0.6)
+        asyncio.run(w.step(1012))
+        pg = w.page(SOL)
+        self.assertTrue(pg['paused']); self.assertEqual(pg['open_n'], 0); self.assertEqual(pg['stops'], 1)
+        self.assertNotIn('B', [c['mint'] for c in pg['closed']])
+        w.set_paused(False)
+        self.assertFalse(w.page(SOL)['paused'])
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)
