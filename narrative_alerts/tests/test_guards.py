@@ -38,5 +38,15 @@ class TokCacheTest(unittest.TestCase):
         self.assertIn('M4999', m._tok)
 
 
+class RunnerMembersTest(unittest.TestCase):
+    def test_board_members_survive_a_restart(self):
+        import os, tempfile, json
+        from narrative_alerts.db import DB
+        from narrative_alerts.runners import RunnerBoard
+        db = DB(os.path.join(tempfile.mkdtemp(), 'r.sqlite'))
+        db.put('runner_members', json.dumps({'SOCK': {'joined': 1.0, 'peak_x': 59.0}}))
+        self.assertEqual(RunnerBoard(SimpleNamespace(), db, None).members['SOCK']['peak_x'], 59.0)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -14,6 +14,10 @@ class RunnerBoard:
         self.recheck = recheck      # mint -> safety now (engine.recheck), or None
         self.held: dict[str, str] = {}   # mint -> reasons last logged
         self.members: dict[str, dict] = {}      # mint -> {'joined': t, 'peak_x': x}
+        try:                                    # kept across restarts: a member dipping under its 1 h start stays on the board
+            self.members = json.loads(db.get('runner_members') or '{}') if db is not None and hasattr(db, 'get') else {}
+        except Exception:
+            self.members = {}
         self.items: list[dict] = []
         self.updated_t = 0.0
 
@@ -82,6 +86,11 @@ class RunnerBoard:
                           'liquidity_usd': mk.get('liquidity_usd'), 'txns_h1': mk.get('txns_h1'), 'pair_created_t': mk.get('pair_created_t'), 'on_board_s': round(now - members[m]['joined'])})
         new = items      # every member without an alert row yet is checked each minute (see _alerts)
         self.members, self.items, self.updated_t = members, items, now
+        if hasattr(self.db, 'put') and members != getattr(self, '_saved', None):
+            try:
+                self.db.put('runner_members', json.dumps(members)); self._saved = dict(members)
+            except Exception:
+                pass
         await self._alerts(new, now)
         return items
 
