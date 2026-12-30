@@ -105,6 +105,8 @@ class Config:
     scan_add_sol: float = field(default_factory=lambda: _f('SCAN_ADD_SOL', 0.5))
     scan_max_hold_min: float = field(default_factory=lambda: _f('SCAN_MAX_HOLD_MIN', 60))
     # the owner's real costs per side: pump.fun 1.25% + trading app 1%, and priority + tip per transaction (Terminal)
+    # trade only coins the bot alerted as Buying now (safety passed), entering no earlier than that alert
+    scan_only_alerted: bool = field(default_factory=lambda: _b('SCAN_ONLY_ALERTED', True))
     scan_fee_pct: float = field(default_factory=lambda: _f('SCAN_FEE_PCT', 2.25))
     scan_tx_cost_sol: float = field(default_factory=lambda: _f('SCAN_TX_SOL', 0.0042))
     scan_start_sol: float = field(default_factory=lambda: _f('SCAN_START_SOL', 20))      # fake wallet on the Paper page

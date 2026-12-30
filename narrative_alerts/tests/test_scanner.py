@@ -90,6 +90,7 @@ class PaperTest(unittest.TestCase):
 
         class C:
             scan_paper = True
+            scan_only_alerted = False
         p = scanner.ScannerPaper(C(), st, db); p.started_t = 0
         self.assertEqual(asyncio.run(p.step(1000.0 + 3600, SOL)), 0)                 # too early
         self.assertEqual(asyncio.run(p.step(1000.0 + p.rules.replay_after_s, SOL)), 1)
@@ -113,3 +114,30 @@ class PaperTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OnlyAlertedTest(unittest.TestCase):
+    """The paper wallet trades only coins the bot alerted (Buying now = safety passed), and not before that alert."""
+    def setup(self):
+        db = DB(os.path.join(tempfile.mkdtemp(), 's.sqlite')); st = Store()
+        st.created['MINT'] = 1000.0; st.trades['MINT'] = [{**x, 't': x['t'] + 1000} for x in launch() + climb()]
+        st.meta['MINT'] = {'symbol': 'TEST'}
+
+        class C:
+            scan_paper = True
+            scan_only_alerted = True
+        p = scanner.ScannerPaper(C(), st, db); p.started_t = 0
+        return db, st, p
+
+    def test_blocked_or_unseen_coin_is_not_traded(self):
+        db, st, p = self.setup()
+        self.assertEqual(asyncio.run(p.step(1000.0 + p.rules.replay_after_s, SOL)), 0)
+        self.assertEqual(db.scan_trades(0), [])
+
+    def test_alerted_coin_enters_no_earlier_than_the_alert(self):
+        db, st, p = self.setup()
+        free = scanner.simulate(st.trades['MINT'], 1000.0, SOL, p.rules)          # where it would enter on its own
+        alert_t = free['entry_t'] + 5
+        db.add_mc_alert({'mint': 'MINT', 't': alert_t, 'mc_usd': 5000})
+        self.assertEqual(asyncio.run(p.step(1000.0 + p.rules.replay_after_s, SOL)), 1)
+        self.assertGreaterEqual(db.scan_trades(0)[0]['result']['entry_t'], alert_t)

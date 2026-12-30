@@ -174,6 +174,10 @@ class DB:
     def mc_alert_exists(self, mint):
         return bool(self._q('SELECT 1 FROM mc_alerts WHERE mint = ?', (mint,)))
 
+    def mc_alert_t(self, mint):
+        r = self._q('SELECT t FROM mc_alerts WHERE mint = ?', (mint,))
+        return r[0][0] if r else None
+
     def mc_alerts_since(self, since):
         return [json.loads(r[0]) for r in self._q('SELECT data FROM mc_alerts WHERE t > ? ORDER BY t', (since,))]
 

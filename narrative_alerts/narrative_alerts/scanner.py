@@ -62,10 +62,10 @@ def _window(L, i, span):
     return b, s
 
 
-def simulate(trades, created_t, sol_usd, rules: Rules, migrated_t=None) -> dict | None:
+def simulate(trades, created_t, sol_usd, rules: Rules, migrated_t=None, not_before=None) -> dict | None:
     """Replays one coin. Returns None when it never met the entry rules (or the data cannot be used), else the trade:
     {'pnl_sol', 'ret_pct', 'cost_sol', 'entry_t', 'entry_mc_usd', 'exits': [...], 'hold_s', 'peak_x', 'added', 'top10_pct',
-    'bundle_pct', 'buy_usd_1m'}."""
+    'bundle_pct', 'buy_usd_1m'}. not_before: no entry before this time (the coin's Buying now alert, when safety passed)."""
     if not sol_usd or not trades:
         return None
     quoted = any(x.get('q') for x in trades)
@@ -88,7 +88,7 @@ def simulate(trades, created_t, sol_usd, rules: Rules, migrated_t=None) -> dict 
         pos[x['wallet']] += x['tokens'] if x['side'] == 'buy' else -x['tokens']
         if x['t'] - created_t > r.max_age_s:
             break
-        if x['price'] < min_price:
+        if x['price'] < min_price or (not_before is not None and x['t'] < not_before):
             continue
         b, s = _window(L, i, r.entry_window_s)
         if b * sol_usd < r.min_buy_usd or b <= s:
@@ -193,8 +193,15 @@ class ScannerPaper:
                 continue
             with self.store.lock:
                 L = list(self.store.trades.get(m) or []); mig = self.store.migrated.get(m); meta = dict(self.store.meta.get(m) or {})
+            alert_t = None
+            if getattr(self.cfg, 'scan_only_alerted', True):
+                # only coins the bot itself alerted (Buying now: safety passed), and only from that moment: the app's own
+                # blocks (creator dumps, wash trading, mint authority...) apply to the paper wallet too
+                alert_t = self.db.mc_alert_t(m) if hasattr(self.db, 'mc_alert_t') else None
+                if alert_t is None:
+                    continue
             self.coins_checked += 1
-            res = await asyncio.to_thread(simulate, L, t, sol_usd, self.rules, mig)
+            res = await asyncio.to_thread(simulate, L, t, sol_usd, self.rules, mig, alert_t)
             if res:
                 res['symbol'] = meta.get('symbol')
                 self.db.add_scan(m, res['entry_t'], self.groups(m, res), res); n += 1

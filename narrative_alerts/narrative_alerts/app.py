@@ -218,7 +218,7 @@ def create_app(cfg: Config, db: DB, notifier=None, store=None, market=None, hot=
         except Exception:
             sol = None
         return {'hours': hours, 'enabled': bool(cfg.scan_paper), 'fee_pct': cfg.scan_fee_pct, 'tx_sol': cfg.scan_tx_cost_sol,
-                'add_sol': cfg.scan_add_sol, 'whale_sol': cfg.scan_whale_sol, 'stop_pct': cfg.scan_stop_pct,
+                'only_alerted': cfg.scan_only_alerted, 'add_sol': cfg.scan_add_sol, 'whale_sol': cfg.scan_whale_sol, 'stop_pct': cfg.scan_stop_pct,
                 'wallet_since': scanner_mod.since_t(cfg.scan_wallet_since) or None,
                 **scanner_mod.page(db.scan_trades(max(time.time() - hours * 3600, scanner_mod.since_t(cfg.scan_wallet_since))),
                                    cfg.scan_size_sol, cfg.scan_start_sol, sol)}

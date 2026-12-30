@@ -540,7 +540,7 @@ async function renderPaper(hours) {
     </div>
     ${r.trades ? `<div class="panel"><h3>Trades (latest ${r.items.length})</h3><div style="overflow-x:auto"><table>
       <tr><th>Coin</th><th>Entry MC</th><th>Return</th><th>P&amp;L SOL</th></tr>${rows}</table></div></div>` : ''}
-    <p class="note">Your Terminal rules on every pump.fun coin the feed saw from launch: enter at $5k+ MC with $1k of buys in the last minute and more buys than sells;
+    <p class="note">Your Terminal rules on ${r.only_alerted ? 'the coins the bot alerted as Buying now (safety passed), from the moment of the alert' : 'every pump.fun coin the feed saw from launch'}: enter at $5k+ MC with $1k of buys in the last minute and more buys than sells;
       sell half when sellers win 30 s, the rest on the next signal, at −${r.stop_pct}%, after 1 h or at migration; add ${r.add_sol} SOL once on a ${r.whale_sol} SOL whale buy while in profit.
       Fills 2 s late at the curve price, with your costs: ${r.fee_pct}% per side (pump.fun + app) and ${r.tx_sol} SOL per transaction, plus our own price impact.
       Simulated: no wallet, no real orders. The balance books each trade when it ends.</p>`;
