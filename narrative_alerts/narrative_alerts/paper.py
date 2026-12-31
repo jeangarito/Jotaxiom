@@ -161,7 +161,7 @@ class PaperWallet:
     def _gate(self, a, now):
         """(reason to skip, None) | ('wait', None) | (None, moment to buy). The owner buys only what passed every filter of the app:
         a healthy Buying now alert (not 'risky': high top 10 or bundle) on a coin the app rated (safety passed, an X link, not a
-        copy) and not as a very bad narrative. 'Blocked', 'no X link', 'copy' or 'not checked' coins are never bought."""
+        copy), whatever its narrative tier. 'Blocked', 'no X link', 'copy' or 'not checked' coins are never bought."""
         if getattr(self.cfg, 'paper_only_healthy', True) and a.get('risk') == 'risky':
             return 'risky alert', None
         r = self.db._q("SELECT status, evaluated_t, tier FROM evals WHERE mint = ? ORDER BY id DESC LIMIT 1", (a['mint'],))
@@ -171,7 +171,7 @@ class PaperWallet:
         if not getattr(self.cfg, 'paper_only_rated', True):
             return None, a['t']
         if status == 'rated':
-            if tier == 'very_bad':
+            if tier == 'very_bad' and getattr(self.cfg, 'paper_skip_very_bad', False):
                 return 'very bad narrative', None
             return None, max(a['t'], t_eval or a['t'])
         if status:                                       # checked, but not rated: no X link, a copy, Claude could not read it...

@@ -176,8 +176,8 @@ class PaperWalletTest(unittest.TestCase):
         st.price('NEW', 1000, P0); alert(db, 'NEW', 1000, rated=False)                 # not checked yet: waits for its rating
         asyncio.run(w.step(1003))
         pg = w.page(SOL)
-        self.assertEqual([o['mint'] for o in pg['open']], ['OK'])
-        self.assertEqual(pg['skipped_by'], {'no X link': 1, 'copy of another token': 1, 'very bad narrative': 1})
+        self.assertEqual(sorted(o['mint'] for o in pg['open']), ['OK', 'VBAD'])          # a very bad narrative is bought too
+        self.assertEqual(pg['skipped_by'], {'no X link': 1, 'copy of another token': 1})
         rate(db, 'NEW', 1100); st.price('NEW', 1100, P0 * 1.2)                          # rated later: bought then, at that price
         asyncio.run(w.step(1103))
         new = [o for o in w.page(SOL)['open'] if o['mint'] == 'NEW'][0]
