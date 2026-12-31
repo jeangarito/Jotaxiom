@@ -218,7 +218,8 @@ class PaperWallet:
         peak = max(r['peak_price'] or p, p)
         lock = self.lock_x(peak / r['entry_price'])
         if p <= r['entry_price'] * (1 - self.stop):
-            self._close(r, p, on_curve, now, 'stop_loss')
+            # with a lock set, the price fell through it in one move (a dump between two readings): sold at the price there is
+            self._close(r, p, on_curve, now, 'lock_gapped' if lock else 'stop_loss')
         elif lock and p <= r['entry_price'] * lock:
             self._close(r, p, on_curve, now, 'locked_profit')
         else:

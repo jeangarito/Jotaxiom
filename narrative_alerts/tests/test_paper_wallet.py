@@ -190,6 +190,14 @@ class PaperWalletTest(unittest.TestCase):
         asyncio.run(w.step(1000 + 1801))
         self.assertEqual(w.page(SOL)['skipped_by'], {'not checked by the app': 1})
 
+    def test_a_dump_through_the_lock_is_labelled(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1100, P0 * 2.65); asyncio.run(w.step(1101))
+        st.price('A', 1102, P0 * 0.58); asyncio.run(w.step(1103))        # from 2.65x to 0.58x in one move
+        self.assertEqual(w.page(SOL)['closed'][0]['reason'], 'lock_gapped')
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)

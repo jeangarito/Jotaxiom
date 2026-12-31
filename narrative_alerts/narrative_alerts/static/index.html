@@ -525,7 +525,7 @@ async function renderPaper(quiet) {
 </tr>`).join('');
   const closed = r.closed.map(t => `<tr>
       <td><a href="#/token/${esc(t.mint)}"><b>$${esc(t.symbol || t.mint.slice(0, 4))}</b></a><div class="note">${when(t.closed_t)}</div>
-        <div class="note">${t.reason === 'manual' ? 'you sold' : t.reason === 'locked_profit' ? '🔒 locked profit' : 'stop loss −' + r.stop_pct + '%'}</div></td>
+        <div class="note">${t.reason === 'manual' ? 'you sold' : t.reason === 'locked_profit' ? '🔒 locked profit' : t.reason === 'lock_gapped' ? `fell through the ${t.peak_x >= 4 ? 'lock' : '1.5x lock'} in one dump` : 'stop loss −' + r.stop_pct + '%'}</div></td>
       <td>${usd(t.entry_mc_usd)}<div class="note">${dur(t.closed_t - t.opened_t)}</div></td>
       <td>${pct(t.ret_pct)}<div class="note">peak ${t.peak_x.toFixed(2)}x</div></td>
       <td>${signedSol(t.pnl_sol)}</td>
@@ -552,7 +552,7 @@ async function renderPaper(quiet) {
     </div>
     <div class="panel"><h3>Holding (${r.open_n})</h3>${r.open_n ? `<div style="overflow-x:auto"><table>
       <tr><th>Coin</th><th>MC now</th><th>Return</th><th>P&amp;L SOL</th></tr>${open}</table></div>`
-      : '<p class="empty" style="padding:20px 10px">Nothing open. The wallet buys the next Buying now alert by itself.</p>'}</div>
+      : `<p class="empty" style="padding:20px 10px">Nothing open. ${r.paused ? 'Buying is paused.' : 'The wallet buys the next coin that passes every filter by itself.'}</p>`}</div>
     ${r.closed_n ? `<div class="panel"><h3>Sold (latest ${r.closed.length})</h3><div style="overflow-x:auto"><table>
       <tr><th>Coin</th><th>Entry MC</th><th>Return</th><th>P&amp;L SOL</th></tr>${closed}</table></div></div>` : ''}
     ${Object.keys(r.skipped_by || {}).length ? `<p class="note">Not bought: ${Object.entries(r.skipped_by).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</p>` : ''}
