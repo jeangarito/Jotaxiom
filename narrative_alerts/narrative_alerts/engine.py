@@ -41,6 +41,7 @@ class Engine:
         self.market = market        # SOL/USD, kept with each check so market caps can be shown in dollars
         self.meta_cache: dict[str, dict | None] = {}
         self.gmgn = GMGN(gmgn_client or client, cfg.gmgn_api_key, cfg.gmgn_url) if getattr(cfg, 'gmgn_api_key', '') else None
+        self.adopt_unknown = {}         # orphan -> tries with no exact launch time
         self.names = collections.deque(); self._seen_names = set()   # (t, name, symbol) of launches, last 24 h
         self.claude_calls = collections.deque()
         self.x_posts: dict[str, dict[str, float]] = {}    # X post id -> {mint: first seen}, last 24 h
@@ -175,12 +176,24 @@ class Engine:
                 self._expire(m); continue
             if t0 is None:
                 t0, exact = await onchain.first_seen_time(self.c, cfg.rpc_url, m)
-            if t0 is None:
-                # the chain lookup failed (rate limit, busy after a restart): taking the first trade we saw as its launch made a
-                # 6-minute-old coin read '1 min old' (Dec 31). Try again in a minute instead.
-                self.adopt_tried[m] = now - 540
-                log.info('orphan %s: launch time unknown (chain lookup failed); retry in 1 min', m)
-                continue
+            if not exact:
+                # the chain lookup failed or stopped before the first transaction (a busy coin: 5,000+ of them). Its oldest one
+                # is then recent, and taking it (or the first trade we saw) as the launch made 30-minute-old coins read '4 min
+                # old' after restarts (Dec 31). DexScreener's pair creation time is the launch of a pump.fun curve.
+                pc = await self._pair_created(m)
+                if pc and (t0 is None or pc <= t0 + 5):
+                    t0, exact = pc, True
+                elif t0 is not None and now - t0 > cfg.max_age_s:
+                    pass                                   # at least that old: past the window either way
+                else:
+                    n = self.adopt_unknown[m] = self.adopt_unknown.get(m, 0) + 1
+                    if n >= 3:
+                        log.info('orphan %s: launch time still unknown after %d tries; skipped', m, n)
+                        self.adopt_unknown.pop(m, None); self._expire(m); continue
+                    self.adopt_tried[m] = now - 540
+                    log.info('orphan %s: launch time unknown (chain lookup incomplete); retry in 1 min', m)
+                    continue
+            self.adopt_unknown.pop(m, None)
             created = min(t0, first_t)
             if now - created > cfg.max_age_s:
                 log.info('orphan %s $%s: launched %.0f min ago, past the window', m, meta['symbol'], (now - created) / 60)
@@ -193,9 +206,19 @@ class Engine:
                                       **({'mayhem': True} if m in (getattr(self.store, 'orphan_mayhem', None) or ()) else {}),
                                       **({'launchpad': launchpad} if launchpad else {})}
             log.info('adopted %s $%s (launch missed by the feed, %.0f min old)', m, meta['symbol'], (now - created) / 60)
+        if len(self.adopt_unknown) > 2000:
+            self.adopt_unknown.clear()
         if len(self.adopt_tried) > 5000:
             for k in [k for k, t in self.adopt_tried.items() if t < now - 3600]:
                 self.adopt_tried.pop(k, None)
+
+    async def _pair_created(self, m):
+        if not self.market or not hasattr(self.market, 'tokens_many'):
+            return None
+        try:
+            return ((await self.market.tokens_many([m])).get(m) or {}).get('pair_created_t')
+        except Exception:
+            return None
 
     def _expire(self, m):
         if hasattr(self.store, 'expire_locked'):

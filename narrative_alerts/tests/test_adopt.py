@@ -88,6 +88,36 @@ class AdoptTest(unittest.TestCase):
         self.assertEqual((store.meta['ORPH']['creator'], store.meta['ORPH']['adopted']), ('DEVX', True))
         self.assertEqual(e.orphans(now), [])        # not looked up again for 10 minutes
 
+    def _adopt(self, first, market=None, rounds=(0,)):
+        now = time.time()
+        store = FakeStore({}, {'ORPH': organic_trades(now - 100)}, {})
+        store.orphan_creator = {'ORPH': 'DEVX'}
+        e = Engine(cfg(min_trades=40, min_unique_buyers=20, min_mc_sol=1, backfill=False), store, DB(os.path.join(tempfile.mkdtemp(), 'a.sqlite')),
+                   None, None, None, None, market=market)
+        async def meta(c, u, m): return {'name': 'Heartbeat', 'symbol': 'BEAT', 'uri': 'https://x/m.json'}
+        old_meta, old_first = eng.onchain.token_metadata, eng.onchain.first_seen_time
+        eng.onchain.token_metadata, eng.onchain.first_seen_time = meta, first
+        try:
+            for dt in rounds:
+                asyncio.run(e.adopt_orphans(now + dt))
+        finally:
+            eng.onchain.token_metadata, eng.onchain.first_seen_time = old_meta, old_first
+        return now, store, e
+
+    def test_incomplete_lookup_uses_the_pair_creation_time(self):
+        class M:
+            async def tokens_many(self, ms): return {'ORPH': {'pair_created_t': T0}}
+        T0 = time.time() - 1800
+        async def first(c, u, m): return (time.time() - 240, False)       # stopped at 5,000 transactions: 4 min ago
+        now, store, e = self._adopt(first, M())
+        self.assertEqual(store.created.get('ORPH'), T0)                    # 30 min old, not 4
+
+    def test_incomplete_lookup_without_pair_time_is_skipped_after_3_tries(self):
+        async def first(c, u, m): return (time.time() - 240, False)
+        now, store, e = self._adopt(first, None, rounds=(0, 61, 122))
+        self.assertNotIn('ORPH', store.created)
+        self.assertNotIn('ORPH', str(e.orphans(now + 200)))
+
     def test_unknown_launch_time_is_retried_not_guessed(self):
         now = time.time()
         store = FakeStore({}, {'ORPH': organic_trades(now - 100)}, {})
