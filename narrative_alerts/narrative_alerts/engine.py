@@ -315,7 +315,7 @@ class Engine:
                 return None
 
         if not self._claude_budget_ok(now):
-            log.warning('Claude hourly budget reached; %s waits', mint); return None
+            log.warning('Claude budget reached (MAX_CLAUDE_CALLS_PER_HOUR or MAX_CLAUDE_USD_PER_DAY); %s waits', mint); return None
         key = link.get('tweet_id') or link.get('user') or link.get('community_id') or ''
         seen = self.x_posts.setdefault(key, {}); seen.setdefault(mint, now)
         for k in [k for k, v in self.x_posts.items() if all(t < now - 86400 for t in v.values())]:
