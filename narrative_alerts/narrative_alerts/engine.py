@@ -175,7 +175,13 @@ class Engine:
                 self._expire(m); continue
             if t0 is None:
                 t0, exact = await onchain.first_seen_time(self.c, cfg.rpc_url, m)
-            created = min(x for x in (t0, first_t) if x)
+            if t0 is None:
+                # the chain lookup failed (rate limit, busy after a restart): taking the first trade we saw as its launch made a
+                # 6-minute-old coin read '1 min old' (Dec 31). Try again in a minute instead.
+                self.adopt_tried[m] = now - 540
+                log.info('orphan %s: launch time unknown (chain lookup failed); retry in 1 min', m)
+                continue
+            created = min(t0, first_t)
             if now - created > cfg.max_age_s:
                 log.info('orphan %s $%s: launched %.0f min ago, past the window', m, meta['symbol'], (now - created) / 60)
                 self._expire(m); continue          # its trades are dropped and later ones ignored: no endless list, no repeated log

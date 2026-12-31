@@ -88,6 +88,24 @@ class AdoptTest(unittest.TestCase):
         self.assertEqual((store.meta['ORPH']['creator'], store.meta['ORPH']['adopted']), ('DEVX', True))
         self.assertEqual(e.orphans(now), [])        # not looked up again for 10 minutes
 
+    def test_unknown_launch_time_is_retried_not_guessed(self):
+        now = time.time()
+        store = FakeStore({}, {'ORPH': organic_trades(now - 100)}, {})
+        store.orphan_creator = {'ORPH': 'DEVX'}
+        e = Engine(cfg(min_trades=40, min_unique_buyers=20, min_mc_sol=1, backfill=False), store, DB(os.path.join(tempfile.mkdtemp(), 'a.sqlite')),
+                   None, None, None, None)
+        async def meta(c, u, m): return {'name': 'Heartbeat', 'symbol': 'BEAT', 'uri': 'https://x/m.json'}
+        async def first(c, u, m): return (None, False)                    # the chain lookup failed
+        old_meta, old_first = eng.onchain.token_metadata, eng.onchain.first_seen_time
+        eng.onchain.token_metadata, eng.onchain.first_seen_time = meta, first
+        try:
+            asyncio.run(e.adopt_orphans(now))
+        finally:
+            eng.onchain.token_metadata, eng.onchain.first_seen_time = old_meta, old_first
+        self.assertNotIn('ORPH', store.created)                            # not adopted with the first trade as its launch
+        self.assertEqual(e.orphans(now), [])
+        self.assertIn('ORPH', str(e.orphans(now + 61)))                    # retried a minute later
+
 
 K = lambda c: bytes([c]) * 32
 MINT_B, CURVE_B, DEV_B = K(1), K(2), K(3)
