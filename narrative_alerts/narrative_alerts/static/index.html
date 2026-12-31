@@ -555,7 +555,8 @@ async function renderPaper(quiet) {
       : '<p class="empty" style="padding:20px 10px">Nothing open. The wallet buys the next Buying now alert by itself.</p>'}</div>
     ${r.closed_n ? `<div class="panel"><h3>Sold (latest ${r.closed.length})</h3><div style="overflow-x:auto"><table>
       <tr><th>Coin</th><th>Entry MC</th><th>Return</th><th>P&amp;L SOL</th></tr>${closed}</table></div></div>` : ''}
-    <p class="note">Buys ${r.size_sol} SOL of every healthy Buying now alert (the Discord and Telegram alert), 2 s after it: never a risky one (high top 10 or bundle) or a coin the app shows as blocked.
+    ${Object.keys(r.skipped_by || {}).length ? `<p class="note">Not bought: ${Object.entries(r.skipped_by).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</p>` : ''}
+    <p class="note">Buys ${r.size_sol} SOL only when a coin passed every filter of the app: a healthy Buying now alert (not risky: high top 10 or bundle) on a coin the app rated (safety passed, an X link, not a copy, not a very bad narrative), at the moment both are true. Blocked, no X link, copies and coins the bot did not check are never bought.
       It sells on its own only at the −${r.stop_pct}% stop loss or to lock profit: once a coin reaches 2x it is sold if it falls back to 1.5x; 4x locks 2x, 8x locks 4x, 16x locks 8x, and so on. You sell anything else with the Sell button, at the price at that moment.
       Costs: ${r.fee_pct}% per side (pump.fun + app) and ${r.tx_sol} SOL per transaction, plus the price impact on the curve.
       Simulated: no wallet, no real orders. Updates every 10 s.</p>`;

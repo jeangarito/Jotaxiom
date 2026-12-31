@@ -119,6 +119,7 @@ class Config:
     paper_max_late_s: float = field(default_factory=lambda: _f('PAPER_MAX_LATE_SEC', 60))   # older alerts are not bought
     paper_lock_profit: bool = field(default_factory=lambda: _b('PAPER_LOCK_PROFIT', True))   # 2x locks 1.5x, 4x->2x, 8x->4x...
     paper_refill: bool = field(default_factory=lambda: _b('PAPER_REFILL', True))   # top cash back up to PAPER_START_SOL
+    paper_only_rated: bool = field(default_factory=lambda: _b('PAPER_ONLY_RATED', True))   # only coins the app rated (not blocked, no X, copy)
     paper_only_healthy: bool = field(default_factory=lambda: _b('PAPER_ONLY_HEALTHY', True))   # skip 'risky' alerts
     paper_since: str = field(default_factory=lambda: _s('PAPER_SINCE', ''))      # reset: YYYY-MM-DDTHH:MM UTC or unix time
     # trade only coins the bot alerted as Buying now (safety passed), entering no earlier than that alert

@@ -114,49 +114,71 @@ class PaperWallet:
         await self._watch(now)
         self._refill(now)
 
+    WAIT_RATING_S = 1800        # an alerted coin not yet rated by the app is watched this long for its rating
+
     async def _open_new(self, now):
         have = {r[0] for r in self.db._q('SELECT mint FROM paper_positions WHERE opened_t >= ?', (self.since,))}
-        # only fresh alerts: after a restart the wallet must not buy last hour's alerts at their old price (Dec 30: it did,
-        # and most were stopped out the same second)
-        fresh = now - self.max_late
-        alerts = [a for a in self.db.mc_alerts_since(max(self.since, fresh)) if a['mint'] not in have and a['t'] >= self.since]
+        look = self.WAIT_RATING_S + 300 if getattr(self.cfg, 'paper_only_rated', True) else self.max_late
+        alerts = [a for a in self.db.mc_alerts_since(max(self.since, now - look)) if a['mint'] not in have and a['t'] >= self.since]
         if not alerts:
             return
         cash = self.cash()
         for a in alerts:
             m = a['mint']
-            if now < a['t'] + self.latency:
+            row = {'mint': m, 'symbol': a.get('symbol'), 'alert_t': a['t'], 'quoted': 0}
+            why, entry_t = self._gate(a, now)
+            if why == 'wait':
                 continue
-            with self.store.lock:
-                L = list(self.store.trades.get(m) or [])
-            p = _price_at([x for x in L if x.get('price')], a['t'] + self.latency) or (a.get('mc_sol') or 0) / SUPPLY
-            quoted = any(x.get('q') for x in L[-5:])
-            row = {'mint': m, 'symbol': a.get('symbol'), 'alert_t': a['t'], 'opened_t': a['t'] + self.latency, 'quoted': int(quoted)}
-            why = self._not_tradable(a)
+            row['opened_t'] = (entry_t or a['t']) + self.latency
             if why:
                 row.update(status='skipped', reason=why, tokens=0, cost_sol=0)
-            elif not p or cash < self.size + self.tx:
-                row.update(status='skipped', reason='no price' if not p else 'not enough cash', tokens=0, cost_sol=0)
             else:
-                tokens = (self.size * (1 - self.fee)) / p if quoted else _buy(self.size * (1 - self.fee), p)
-                cost = self.size + self.tx; cash -= cost
-                if getattr(self.cfg, 'paper_refill', True) and cash < self.start:
-                    self.db._q('INSERT INTO paper_refills VALUES (?, ?)', (now, round(self.start - cash, 6))); cash = self.start
-                row.update(status='open', entry_price=p, tokens=tokens, cost_sol=cost, peak_price=p, last_price=p, last_price_t=now,
-                           entry_mc_usd=round(p * SUPPLY * (a.get('sol_usd') or 0)) or a.get('mc_usd'))
-                log.info('paper buy %s $%s %.2f SOL at $%s MC', m, a.get('symbol'), self.size, row['entry_mc_usd'])
+                # bought at the moment both are true: the Buying now alert is out and the app rated the coin (whichever came last),
+                # and only while that moment is fresh: after a restart, or a rating that came too late, nothing is bought at an old price
+                if now < entry_t + self.latency:
+                    continue
+                if now - entry_t > self.max_late:
+                    row.update(status='skipped', reason='too late', tokens=0, cost_sol=0)
+                else:
+                    with self.store.lock:
+                        L = list(self.store.trades.get(m) or [])
+                    p = _price_at([x for x in L if x.get('price')], entry_t + self.latency) or (a.get('mc_sol') or 0) / SUPPLY
+                    quoted = any(x.get('q') for x in L[-5:]); row['quoted'] = int(quoted)
+                    if not p or cash < self.size + self.tx:
+                        row.update(status='skipped', reason='no price' if not p else 'not enough cash', tokens=0, cost_sol=0)
+                    else:
+                        tokens = (self.size * (1 - self.fee)) / p if quoted else _buy(self.size * (1 - self.fee), p)
+                        cost = self.size + self.tx; cash -= cost
+                        if getattr(self.cfg, 'paper_refill', True) and cash < self.start:
+                            self.db._q('INSERT INTO paper_refills VALUES (?, ?)', (now, round(self.start - cash, 6))); cash = self.start
+                        row.update(status='open', entry_price=p, tokens=tokens, cost_sol=cost, peak_price=p, last_price=p, last_price_t=now,
+                                   entry_mc_usd=round(p * SUPPLY * (a.get('sol_usd') or 0)) or a.get('mc_usd'))
+                        log.info('paper buy %s $%s %.2f SOL at $%s MC', m, a.get('symbol'), self.size, row['entry_mc_usd'])
             cols = list(row)
             self.db._q(f'INSERT OR IGNORE INTO paper_positions ({", ".join(cols)}) VALUES ({", ".join("?" * len(cols))})',
                        tuple(row.values()))
 
-    def _not_tradable(self, a):
-        """The owner buys only clean alerts: not the 'risky' ones (high top 10 or bundle) and not coins the app shows as blocked."""
+    def _gate(self, a, now):
+        """(reason to skip, None) | ('wait', None) | (None, moment to buy). The owner buys only what passed every filter of the app:
+        a healthy Buying now alert (not 'risky': high top 10 or bundle) on a coin the app rated (safety passed, an X link, not a
+        copy) and not as a very bad narrative. 'Blocked', 'no X link', 'copy' or 'not checked' coins are never bought."""
         if getattr(self.cfg, 'paper_only_healthy', True) and a.get('risk') == 'risky':
-            return 'risky alert'
-        r = self.db._q("SELECT status FROM evals WHERE mint = ? ORDER BY id DESC LIMIT 1", (a['mint'],))
-        if r and r[0][0] == 'blocked':
-            return 'blocked by the app'
-        return None
+            return 'risky alert', None
+        r = self.db._q("SELECT status, evaluated_t, tier FROM evals WHERE mint = ? ORDER BY id DESC LIMIT 1", (a['mint'],))
+        status, t_eval, tier = r[0] if r else (None, None, None)
+        if status == 'blocked':
+            return 'blocked by the app', None
+        if not getattr(self.cfg, 'paper_only_rated', True):
+            return None, a['t']
+        if status == 'rated':
+            if tier == 'very_bad':
+                return 'very bad narrative', None
+            return None, max(a['t'], t_eval or a['t'])
+        if status:                                       # checked, but not rated: no X link, a copy, Claude could not read it...
+            return {'no_x_link': 'no X link', 'copy_skipped': 'copy of another token', 'judge_failed': 'not rated'}.get(status, status), None
+        if now - a['t'] > self.WAIT_RATING_S:
+            return 'not checked by the app', None
+        return 'wait', None
 
     async def _watch(self, now):
         opens = self.rows("status = 'open'")

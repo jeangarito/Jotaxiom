@@ -17,7 +17,7 @@ class Store:
 
 
 def cfg(**kw):
-    c = dict(paper_lock_profit=True, paper_refill=True, paper_only_healthy=True, paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
+    c = dict(paper_only_rated=True, paper_lock_profit=True, paper_refill=True, paper_only_healthy=True, paper_max_late_s=60.0, paper_size_sol=2.0, paper_start_sol=20.0, paper_stop_pct=30.0, paper_latency_s=2.0, paper_since='',
              scan_fee_pct=2.25, scan_tx_cost_sol=0.0042)
     c.update(kw); return SimpleNamespace(**c)
 
@@ -27,8 +27,14 @@ def setup(**kw):
     return db, st, PaperWallet(cfg(**kw), st, db, None)
 
 
-def alert(db, m, t):
+def alert(db, m, t, rated=True):
     db.add_mc_alert({'mint': m, 'symbol': m, 't': t, 'mc_usd': 6000, 'mc_sol': P0 * 1e9, 'sol_usd': SOL})
+    if rated:
+        rate(db, m, t - 1)
+
+
+def rate(db, m, t, status='rated', tier='regular'):
+    db.add_eval({'mint': m, 'symbol': m, 'evaluated_t': t, 'status': status, 'tier': tier, 'safety_passed': status != 'blocked', 'data': {}})
 
 
 class PaperWalletTest(unittest.TestCase):
@@ -162,6 +168,27 @@ class PaperWalletTest(unittest.TestCase):
         st.price('A', 1010, P0 * 0.5)                                    # last trade seen; then the feed hears nothing
         self.assertEqual(w._curve('A', 1030)[0], P0 * 0.5)
         self.assertEqual(w._curve('A', 1100), (None, None))               # 90 s old: DexScreener decides instead
+
+    def test_only_coins_the_app_rated_are_bought(self):
+        db, st, w = setup()
+        for m, status, tier in (('NOX', 'no_x_link', None), ('COPY', 'copy_skipped', None), ('VBAD', 'rated', 'very_bad'), ('OK', 'rated', 'low')):
+            st.price(m, 1000, P0); alert(db, m, 1000, rated=False); rate(db, m, 999, status, tier)
+        st.price('NEW', 1000, P0); alert(db, 'NEW', 1000, rated=False)                 # not checked yet: waits for its rating
+        asyncio.run(w.step(1003))
+        pg = w.page(SOL)
+        self.assertEqual([o['mint'] for o in pg['open']], ['OK'])
+        self.assertEqual(pg['skipped_by'], {'no X link': 1, 'copy of another token': 1, 'very bad narrative': 1})
+        rate(db, 'NEW', 1100); st.price('NEW', 1100, P0 * 1.2)                          # rated later: bought then, at that price
+        asyncio.run(w.step(1103))
+        new = [o for o in w.page(SOL)['open'] if o['mint'] == 'NEW'][0]
+        self.assertGreater(new['opened_t'], 1100)
+
+    def test_never_rated_coin_is_skipped_after_30_minutes(self):
+        db, st, w = setup()
+        st.price('TNN', 1000, P0); alert(db, 'TNN', 1000, rated=False)
+        asyncio.run(w.step(1003)); self.assertEqual(w.page(SOL)['skipped_n'], 0)
+        asyncio.run(w.step(1000 + 1801))
+        self.assertEqual(w.page(SOL)['skipped_by'], {'not checked by the app': 1})
 
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
