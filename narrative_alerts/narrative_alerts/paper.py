@@ -249,7 +249,7 @@ class PaperWallet:
             p, _q = self._curve(r['mint'], now)
             if p is None:
                 off.append(r); continue
-            self._check(r, p, True, now)
+            self._check_trades(r, p, now)
         if off and self.market and now - self._last_market >= 60:
             self._last_market = now
             try:
@@ -273,6 +273,23 @@ class PaperWallet:
         while lvl * 2 <= peak_x:
             lvl *= 2
         return lvl / 2
+
+    def _check_trades(self, r, p, now):
+        """Every curve trade since the last check, in order, like a trading app's automatic stop: the sale happens at the FIRST
+        trade at or under the stop (or the locked level), not at whatever price there is when the loop comes back 10 s later
+        (Jan 2 audit: in 427 of 515 stop sales the price had crossed the stop several trades before the check)."""
+        since = max(r.get('last_price_t') or 0, r.get('opened_t') or 0)
+        with self.store.lock:
+            L = [x for x in (self.store.trades.get(r['mint']) or []) if x['t'] > since and x.get('price')]
+        peak = r['peak_price'] or r['entry_price']
+        for x in L:
+            q = x['price']; peak = max(peak, q)
+            lock = self.lock_x(peak / r['entry_price'])
+            if q <= r['entry_price'] * (1 - self.stop):
+                self._close({**r, 'peak_price': peak}, q, True, x['t'], 'lock_gapped' if lock else 'stop_loss'); return
+            if lock and q <= r['entry_price'] * lock:
+                self._close({**r, 'peak_price': peak}, q, True, x['t'], 'locked_profit'); return
+        self._check({**r, 'peak_price': peak}, p, True, now)
 
     def _check(self, r, p, on_curve, now):
         peak = max(r['peak_price'] or p, p)

@@ -239,6 +239,27 @@ class PaperWalletTest(unittest.TestCase):
         st.price('A', 1000, P0); alert(db, 'A', 1000)
         asyncio.run(w.step(1003))
 
+    def test_stop_sells_at_the_first_trade_under_it_not_at_the_next_check(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        for t, x in ((1005, 0.95), (1006, 0.58), (1007, 0.40), (1009, 0.30)):   # crosses -40% at 0.58, keeps falling
+            st.price('A', t, P0 * x)
+        asyncio.run(w.step(1013))
+        c = w.rows("status = 'closed'")[0]
+        self.assertEqual(c['reason'], 'stop_loss')
+        self.assertAlmostEqual(c['exit_price'] / P0, 0.58, places=3); self.assertEqual(c['closed_t'], 1006)
+
+    def test_lock_sells_at_the_first_trade_under_it(self):
+        db, st, w = setup()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        for t, x in ((1005, 2.6), (1006, 1.45), (1007, 1.1)):
+            st.price('A', t, P0 * x)
+        asyncio.run(w.step(1013))
+        c = w.rows("status = 'closed'")[0]
+        self.assertEqual(c['reason'], 'locked_profit'); self.assertAlmostEqual(c['exit_price'] / P0, 1.45, places=3)
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)
