@@ -207,6 +207,17 @@ class PaperWalletTest(unittest.TestCase):
         self.assertNotIn('error', res)
         self.assertEqual(w.page(SOL)['closed'][0]['reason'], 'manual')
 
+    def test_a_coin_with_no_price_at_all_is_sold_at_the_last_one_seen(self):
+        db, st, w = setup()
+        st.price('D', 1000, P0); alert(db, 'D', 1000)
+        asyncio.run(w.step(1003))
+        pid = w.page(SOL)['open'][0]['id']
+        with st.lock:
+            st.trades.pop('D', None)                                        # a restart: the feed no longer holds it
+        res = asyncio.run(w.sell(pid, now=1000 + 86400 * 2))
+        self.assertNotIn('error', res)
+        self.assertEqual(w.page(SOL)['closed'][0]['reason'], 'manual_last_price')
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)

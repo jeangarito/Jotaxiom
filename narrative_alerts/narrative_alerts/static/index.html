@@ -525,7 +525,7 @@ async function renderPaper(quiet) {
 </tr>`).join('');
   const closed = r.closed.map(t => `<tr>
       <td><a href="#/token/${esc(t.mint)}"><b>$${esc(t.symbol || t.mint.slice(0, 4))}</b></a><div class="note">${when(t.closed_t)}</div>
-        <div class="note">${t.reason === 'manual' ? 'you sold' : t.reason === 'locked_profit' ? '🔒 locked profit' : t.reason === 'lock_gapped' ? `fell through the ${t.peak_x >= 4 ? 'lock' : '1.5x lock'} in one dump` : 'stop loss −' + r.stop_pct + '%'}</div></td>
+        <div class="note">${t.reason === 'manual' ? 'you sold' : t.reason === 'manual_last_price' ? 'you sold (no live price: at the last one seen)' : t.reason === 'locked_profit' ? '🔒 locked profit' : t.reason === 'lock_gapped' ? `fell through the ${t.peak_x >= 4 ? 'lock' : '1.5x lock'} in one dump` : 'stop loss −' + r.stop_pct + '%'}</div></td>
       <td>${usd(t.entry_mc_usd)}<div class="note">${dur(t.closed_t - t.opened_t)}</div></td>
       <td>${pct(t.ret_pct)}<div class="note">peak ${t.peak_x.toFixed(2)}x</div></td>
       <td>${signedSol(t.pnl_sol)}</td>
