@@ -8,7 +8,7 @@ the owner from the Paper page. No wallet, no real orders.
 - Prices: the live curve while the feed holds the coin; DexScreener after migration or once the feed forgets it.
 - PAPER_SINCE resets the wallet: only positions opened from that moment count.
 """
-import logging, time
+import html, logging, time
 from launch_risk.features import SUPPLY
 from .shadow import _buy, _sell, _price_at
 
@@ -29,6 +29,15 @@ def since_t(v) -> float:
     return f(v)
 
 
+def _usd(v):
+    v = v or 0
+    return f'${v / 1e6:.2f}M' if v >= 1e6 else f'${v / 1e3:.1f}k' if v >= 1e3 else f'${v:.0f}'
+
+
+def _dur(s):
+    return f'{s:.0f} s' if s < 60 else f'{s / 60:.0f} min' if s < 3600 else f'{s / 3600:.1f} h'
+
+
 class PaperWallet:
     def __init__(self, cfg, store, db, market):
         self.cfg, self.store, self.db, self.market = cfg, store, db, market
@@ -40,6 +49,8 @@ class PaperWallet:
         self.max_late = getattr(cfg, 'paper_max_late_s', 60.0)
         self.running = False
         self._last_market = 0.0
+        self.notifier = None            # set by the engine: each buy and sale goes to the owner's Telegram (PAPER_NOTIFY)
+        self._outbox = []
 
     # ---------- storage ----------
     def rows(self, where='1=1', args=()):
@@ -113,6 +124,54 @@ class PaperWallet:
             await self._open_new(now)
         await self._watch(now)
         self._refill(now)
+        await self._flush()
+
+    # ---------- the owner's notifications (Telegram, main bot, the owner's chat only: never clients or Discord) ----------
+    def _chat(self):
+        c = getattr(self.cfg, 'paper_notify_chat', '') or (getattr(self.cfg, 'telegram_chat_id', '') or '').split(',')[0]
+        return c.strip()
+
+    def _link(self, m, launchpad=None):
+        f = getattr(self.cfg, 'pump_url', None)
+        try:
+            return f(m, launchpad) if callable(f) else f'https://pump.fun/coin/{m}'
+        except Exception:
+            return f'https://pump.fun/coin/{m}'
+
+    def _note_buy(self, row, a):
+        if not getattr(self.cfg, 'paper_notify', True):
+            return
+        r = self.db._q("SELECT tier FROM evals WHERE mint = ? AND status = 'rated' ORDER BY id DESC LIMIT 1", (row['mint'],))
+        tier = (r[0][0] if r else None) or '?'
+        stop_mc = (row.get('entry_mc_usd') or 0) * (1 - self.stop)
+        self._outbox.append(
+            f"🧪 <b>Paper BUY</b> ${html.escape(row.get('symbol') or '?')} · {self.size:g} SOL at {_usd(row.get('entry_mc_usd'))} MC\n"
+            f"Narrative: {tier.replace('_', ' ')} · stop at {_usd(stop_mc)} MC\n"
+            f"<code>{row['mint'][:4]}…{row['mint'][-4:]}</code> · <a href=\"{html.escape(self._link(row['mint'], a.get('launchpad')))}\">chart</a>")
+
+    def _note_sell(self, r, p, got, now, reason):
+        if not getattr(self.cfg, 'paper_notify', True):
+            return
+        why = {'stop_loss': f'stop loss −{self.stop * 100:g}%', 'locked_profit': '🔒 locked profit', 'lock_gapped': 'fell through the lock',
+               'manual': 'you sold', 'manual_last_price': 'you sold (last price seen)'}.get(reason, reason)
+        pnl = got - (r['cost_sol'] or 0); x = p / r['entry_price'] if r.get('entry_price') else 0
+        out_mc = (r.get('entry_mc_usd') or 0) * x
+        held = max(0, now - (r.get('opened_t') or now))
+        self._outbox.append(
+            f"🧪 {'🟢' if pnl > 0 else '🔴'} <b>Paper SELL</b> ${html.escape(r.get('symbol') or '?')} · {why}\n"
+            f"{_usd(r.get('entry_mc_usd'))} → {_usd(out_mc)} MC ({x:.2f}x) · P&L <b>{pnl:+.3f} SOL</b> · held {_dur(held)}\n"
+            f"<code>{r['mint'][:4]}…{r['mint'][-4:]}</code> · <a href=\"{html.escape(self._link(r['mint']))}\">chart</a>")
+
+    async def _flush(self):
+        msgs, self._outbox = self._outbox, []
+        chat = self._chat()
+        if not msgs or not chat or not self.notifier:
+            return
+        for t in msgs[:20]:                      # a burst (after a restart) is capped; the page has them all
+            try:
+                await self.notifier.telegram(chat, t)
+            except Exception:
+                log.warning('paper notification failed')
 
     WAIT_RATING_S = 1800        # an alerted coin not yet rated by the app is watched this long for its rating
 
@@ -154,6 +213,7 @@ class PaperWallet:
                         row.update(status='open', entry_price=p, tokens=tokens, cost_sol=cost, peak_price=p, last_price=p, last_price_t=now,
                                    entry_mc_usd=round(p * SUPPLY * (a.get('sol_usd') or 0)) or a.get('mc_usd'))
                         log.info('paper buy %s $%s %.2f SOL at $%s MC', m, a.get('symbol'), self.size, row['entry_mc_usd'])
+                        self._note_buy(row, a)
             cols = list(row)
             self.db._q(f'INSERT OR IGNORE INTO paper_positions ({", ".join(cols)}) VALUES ({", ".join("?" * len(cols))})',
                        tuple(row.values()))
@@ -230,6 +290,7 @@ class PaperWallet:
         self._update(r['id'], status='closed', closed_t=now, exit_price=p, got_sol=round(got, 6), reason=reason,
                      last_price=p, last_price_t=now, peak_price=max(r['peak_price'] or p, p))
         log.info('paper sell %s $%s (%s): %+.3f SOL', r['mint'], r['symbol'], reason, got - r['cost_sol'])
+        self._note_sell(r, p, got, now, reason)
         return got
 
     async def sell(self, pid, now=None):
@@ -256,6 +317,7 @@ class PaperWallet:
         if not p:
             return {'error': 'no price ever seen for this coin'}
         got = self._close(r, p, on_curve, now, 'manual_last_price' if stale else 'manual')
+        await self._flush()
         return {'got_sol': round(got, 4), 'pnl_sol': round(got - r['cost_sol'], 4)}
 
     # ---------- the page ----------

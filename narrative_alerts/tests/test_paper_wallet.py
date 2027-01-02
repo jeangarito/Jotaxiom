@@ -218,6 +218,27 @@ class PaperWalletTest(unittest.TestCase):
         self.assertNotIn('error', res)
         self.assertEqual(w.page(SOL)['closed'][0]['reason'], 'manual_last_price')
 
+    def test_owner_gets_a_telegram_message_for_each_buy_and_sale(self):
+        db, st, w = setup(telegram_chat_id='111,222')
+        sent = []
+        class N:
+            async def telegram(self, chat, text, preview=False): sent.append((chat, text)); return True
+        w.notifier = N()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+        st.price('A', 1100, P0 * 0.5); asyncio.run(w.step(1101))
+        self.assertEqual([c for c, _ in sent], ['111', '111'])          # the owner's chat only
+        self.assertIn('Paper BUY', sent[0][1]); self.assertIn('regular', sent[0][1])
+        self.assertIn('Paper SELL', sent[1][1]); self.assertIn('stop loss', sent[1][1])
+
+    def test_no_chat_no_message(self):
+        db, st, w = setup(telegram_chat_id='', paper_notify_chat='')
+        class N:
+            async def telegram(self, chat, text, preview=False): raise AssertionError('sent')
+        w.notifier = N()
+        st.price('A', 1000, P0); alert(db, 'A', 1000)
+        asyncio.run(w.step(1003))
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)

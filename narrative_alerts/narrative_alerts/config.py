@@ -118,6 +118,8 @@ class Config:
     paper_latency_s: float = field(default_factory=lambda: _f('PAPER_LATENCY_SEC', 2))
     paper_max_late_s: float = field(default_factory=lambda: _f('PAPER_MAX_LATE_SEC', 60))   # older alerts are not bought
     paper_lock_profit: bool = field(default_factory=lambda: _b('PAPER_LOCK_PROFIT', True))   # 2x locks 1.5x, 4x->2x, 8x->4x...
+    paper_notify: bool = field(default_factory=lambda: _b('PAPER_NOTIFY', True))   # each paper buy/sale to the owner's Telegram
+    paper_notify_chat: str = field(default_factory=lambda: _s('PAPER_NOTIFY_CHAT'))   # default: the first TELEGRAM_CHAT_ID
     paper_refill: bool = field(default_factory=lambda: _b('PAPER_REFILL', True))   # top cash back up to PAPER_START_SOL
     paper_only_rated: bool = field(default_factory=lambda: _b('PAPER_ONLY_RATED', True))   # only coins the app rated (not blocked, no X, copy)
     paper_skip_very_bad: bool = field(default_factory=lambda: _b('PAPER_SKIP_VERY_BAD', False))   # every rated tier is bought by default

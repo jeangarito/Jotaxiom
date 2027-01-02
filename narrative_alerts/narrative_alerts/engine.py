@@ -53,6 +53,8 @@ class Engine:
         self.scanner = ScannerPaper(cfg, store, db) if getattr(cfg, 'scan_paper', False) else None
         self.lab = LabPaper(cfg, store, db) if getattr(cfg, 'lab', False) else None
         self.paper = PaperWallet(cfg, store, db, market) if getattr(cfg, 'paper_live', False) else None
+        if self.paper is not None:
+            self.paper.notifier = notifier
         self.mc_alerts = McAlerts(cfg, store, db, notifier, client, market) if getattr(cfg, 'mc_alerts', False) and market else None
         self.runners = RunnerBoard(cfg, db, market, notifier, recheck=self.recheck) if market else None
         self.sem = asyncio.Semaphore(4)
