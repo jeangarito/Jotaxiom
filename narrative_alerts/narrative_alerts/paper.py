@@ -246,7 +246,14 @@ class PaperWallet:
             except Exception:
                 p = None
         if not p:
-            return {'error': 'no price for this coin right now'}
+            # a quiet coin (no trade for minutes) or DexScreener not answering: the owner must still be able to sell. A curve
+            # with no new trades still has its last price; else the last price the wallet saw, if it is under an hour old.
+            p, _q = self._curve(r['mint'])
+            on_curve = p is not None
+            if not p and r.get('last_price') and now - (r.get('last_price_t') or 0) <= 3600:
+                p = r['last_price']
+        if not p:
+            return {'error': 'no price for this coin in the last hour'}
         got = self._close(r, p, on_curve, now, 'manual')
         return {'got_sol': round(got, 4), 'pnl_sol': round(got - r['cost_sol'], 4)}
 

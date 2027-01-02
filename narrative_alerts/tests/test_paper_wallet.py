@@ -198,6 +198,15 @@ class PaperWalletTest(unittest.TestCase):
         st.price('A', 1102, P0 * 0.58); asyncio.run(w.step(1103))        # from 2.65x to 0.58x in one move
         self.assertEqual(w.page(SOL)['closed'][0]['reason'], 'lock_gapped')
 
+    def test_a_quiet_coin_can_still_be_sold(self):
+        db, st, w = setup()
+        st.price('Q', 1000, P0); alert(db, 'Q', 1000)
+        asyncio.run(w.step(1003))
+        pid = w.page(SOL)['open'][0]['id']
+        res = asyncio.run(w.sell(pid, now=1000 + 900))                  # no trade for 15 min, no market
+        self.assertNotIn('error', res)
+        self.assertEqual(w.page(SOL)['closed'][0]['reason'], 'manual')
+
     def test_reset_hides_older_positions(self):
         db, st, w = setup()
         st.price('A', 1000, P0); alert(db, 'A', 1000)
